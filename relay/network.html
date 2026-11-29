@@ -36,9 +36,9 @@ code{background:#0f1114;padding:1px 6px;border-radius:4px}
 <div class="msg" id="msg"></div>
 
 <h2>Address for the extension</h2>
-<div class="note">If the extension runs on another PC, enter one of these as its Relay address (the adapter name is shown so you pick the right one):</div>
+<div class="note">If the extension runs on another PC, enter one of these as its Relay address, or paste the pairing code from the control panel (the adapter name is shown so you pick the right one):</div>
 <div id="forExt"></div>
-<div class="note" id="fw"><b>Firewall:</b> when the relay starts on a network address it makes one short connection attempt from that address to the gateway of that network, so your firewall (Windows Firewall, simplewall and others) can ask about this program. <b>Allow it for your private network.</b> If no question appears, check your firewall's list of allowed programs. To test: use <b>Detect relay</b> in the extension from the other PC.</div>
+<div class="note" id="fw"><b>Firewall:</b> when the relay starts on a network address it makes one short connection attempt from that address to the gateway of that network, so your firewall (Windows Firewall, simplewall and others) can ask about this program. <b>Allow it for your private network.</b> If no question appears, check your firewall's list of allowed programs. To test: in the extension on the other PC, set the Relay address and click <b>Check now</b>.</div>
 <div class="warn" id="fwlinux" style="display:none"><b>Linux firewall:</b> if the extension on another computer cannot find this relay, the firewall of this computer may block the port. Check with <code>sudo ufw status</code>. If it says "active", allow the port: <code>sudo ufw allow from 192.168.0.0/16 to any port 8787 proto tcp</code> (use your own network range and your port if you changed it). To test, open <code>http://&lt;this computer's address&gt;:8787/</code> in a browser on the other computer.</div>
 <p class="note">There is no password. Anyone on the same network can send commands to this relay if they know your OBS ID. Use it only on a network you trust.</p>
 
@@ -81,7 +81,7 @@ if(/linux/i.test(navigator.platform||navigator.userAgent)&&!/android/i.test(navi
   }
   function render(){
     if(!state)return;
-    $('warn2').textContent='The extension\'s Detect looks only on port '+state.port+'. If you change the port, set the same port in the extension (Relay address), or Detect will not find this relay.';
+    $('warn2').textContent='The extension reaches this relay at the address in its pairing code or Relay address (port '+state.port+' now). After you change the address or the port, paste the new pairing code (it is shown in the control panel).';
     var nowText=state.listening==='127.0.0.1'?'Now listening on: this PC only (127.0.0.1), port '+state.port:'Now listening on: '+state.listening+', port '+state.port;
     $('now').textContent=nowText;
     $('fallback').hidden=!state.note;$('fallback').textContent=state.note||'';
@@ -129,7 +129,7 @@ if(/linux/i.test(navigator.platform||navigator.userAgent)&&!/android/i.test(navi
     .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j}})})
     .then(function(x){
       if(!x.ok){m.className='msg err';m.textContent=x.j.error||x.j.message||'Could not save.';$('save').disabled=false;return}
-      m.textContent='Saved. The relay restarts now. Your firewall may ask about this program: allow it for your private network. This page opens again on the new address in a few seconds. Then set the same address as Relay address in the extension and copy the new OBS Browser Source URL.';
+      m.textContent='Saved. The relay restarts now. Your firewall may ask about this program: allow it for your private network. This page opens again on the new address in a few seconds. Then paste the new pairing code (control panel) into the extension and copy the new OBS Browser Source URL.';
       var target='http://'+(chosen==='127.0.0.1'?'127.0.0.1':chosen)+':'+x.j.port+'/network';
       var tries=0;(function poll(){
         tries++;

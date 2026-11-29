@@ -226,7 +226,7 @@ class KokoroBackend:
     def synth(self, text, voice, wav, ref_text, speed, steps, language=""):
         if voice.lower() not in self.ids:
             raise ValueError("The voice '%s' is not one of the built-in voices." % voice)
-        name, vid = self.ids[voice.lower()]
+        _, vid = self.ids[voice.lower()]
         audio, sr = self.k.create(text, voice=vid, speed=speed, lang="en-gb" if vid[0] == "b" else "en-us")
         import numpy as np
 
@@ -380,6 +380,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, status)
         elif self.path == "/voices":
             self.reply(200, {"voices": backend.voices() if backend else []})
+        else:
+            self.reply(404, {"error": "not found"})
 
     def do_POST(self):
         if not self.allowed():
@@ -447,7 +449,7 @@ def watch_parent(pid):
             log("could not watch the relay process: %r" % e)
             return
         os._exit(0)
-        return
+        return  # only reached when a test replaces os._exit
     # Elsewhere the relay holds our stdin open. When it closes (the program ended), so do we.
     try:
         sys.stdin.buffer.read()
@@ -481,7 +483,7 @@ def load(a):
 
 
 def make_starters(a):
-    """Setup runs this once: the CPU engine reads a short text in four voices. They become the
+    """Setup runs this once: the CPU engine reads a short text in each of its built-in voices. They become the
     starter voices of the GPU engine (recording and exact words, free of any licence worries)."""
     os.makedirs(a.make_starters, exist_ok=True)
     b = KokoroBackend(a.kokoro)

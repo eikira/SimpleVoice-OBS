@@ -1,3 +1,6 @@
+// Copyright (C) 2026 eikira.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package main
 
 import (
@@ -254,17 +257,18 @@ func readBody(r *http.Request) ([]byte, error) {
 // ---- server ------------------------------------------------------------------------
 
 type relay struct {
-	hub     *hub
-	quit    chan struct{}
-	once    sync.Once
-	http    *http.Client
-	eng     *engine
-	voices  voiceStore
-	ffmpeg  string      // path of ffmpeg, "" if not installed
-	drafts  string      // recordings waiting for the user's review
-	sounds  *soundbites // sound clips played for :NAME: in a message (nil in tests that do not use them)
-	fmtOnce sync.Once
-	fmts    []string
+	hub      *hub
+	quit     chan struct{}
+	once     sync.Once
+	http     *http.Client
+	eng      *engine
+	voices   voiceStore
+	ffmpeg   string      // path of ffmpeg, "" if not installed
+	drafts   string      // recordings waiting for the user's review
+	sounds   *soundbites // sound clips played for :NAME: in a message (nil in tests that do not use them)
+	pairFile string      // the secret that lets the browser extension add soundbites from another computer
+	fmtOnce  sync.Once
+	fmts     []string
 }
 
 func newRelay(eng *engine, vs voiceStore) *relay {

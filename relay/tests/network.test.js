@@ -63,8 +63,8 @@ test('--list-addresses shows adapters and both reminders', { skip: SKIP }, async
   const r = await cli(sb, ['--list-addresses', '--port', '9123']);
   assert.strictEqual(r.status, 0);
   assert.match(r.stdout, /not a VPN/);
-  assert.match(r.stdout, /same port in the extension/);
-  assert.match(r.stdout, /port \(now 9123\)/);
+  assert.match(r.stdout, /paste the new pairing code/);
+  assert.match(r.stdout, /port now 9123/);
 });
 
 test('--set-host: only addresses this computer has; not-private ones need the confirmation', { skip: SKIP }, async () => {

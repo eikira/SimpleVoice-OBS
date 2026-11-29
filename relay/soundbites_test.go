@@ -23,7 +23,7 @@ func constWAV(secs float64, value int16) []byte {
 	for i := 0; i < n; i++ {
 		binary.LittleEndian.PutUint16(pcm[i*2:], uint16(value))
 	}
-	return buildWAV(16000, pcm)
+	return buildWAVn(16000, 1, pcm)
 }
 
 func (e *env) sbAdd(t *testing.T, name string, wav []byte, volume string, hdr bool) (int, map[string]interface{}) {
@@ -52,10 +52,10 @@ func (e *env) sbAdd(t *testing.T, name string, wav []byte, volume string, hdr bo
 
 func TestSplitEmotes(t *testing.T) {
 	s := newSoundbites(t.TempDir())
-	if err := s.add("choppa", buildWAV(sbRate, make([]byte, 4800)), 1); err != nil {
+	if err := s.add("choppa", buildWAVn(24000, 1, make([]byte, 4800)), 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.add("Boom", buildWAV(sbRate, make([]byte, 4800)), 1); err != nil {
+	if err := s.add("Boom", buildWAVn(24000, 1, make([]byte, 4800)), 1); err != nil {
 		t.Fatal(err)
 	}
 	parts, clips := s.splitEmotes("hello :choppa: friend :BOOM: :nope: bye")
@@ -263,5 +263,135 @@ func TestSoundbitesStereoStaysStereo(t *testing.T) {
 	}
 	if first < 0 || !speechBefore || !speechAfter {
 		t.Fatalf("order speech, clip, speech not found: first=%d last=%d before=%v after=%v", first, last, speechBefore, speechAfter)
+	}
+}
+
+// remoteAdd is what the browser extension on another computer sends: a secret instead of the panel header.
+func (e *env) remoteAdd(t *testing.T, auth, name string, wav []byte) (int, map[string]interface{}) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	mw.WriteField("name", name)
+	fw, _ := mw.CreateFormFile("audio", "clip.wav")
+	fw.Write(wav)
+	mw.Close()
+	req, _ := http.NewRequest("POST", e.srv.URL+"/v1/soundbites/add", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", "chrome-extension://abcdef")
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var m map[string]interface{}
+	json.NewDecoder(resp.Body).Decode(&m)
+	return resp.StatusCode, m
+}
+
+func TestSoundbitesRemoteAddNeedsThePairingSecret(t *testing.T) {
+	e := newEnv(t)
+	e.waitReady(t)
+	secret := e.r.pairSecret()
+	if len(secret) < 24 || e.r.pairSecret() != secret {
+		t.Fatalf("the secret must be long and stay the same: %q", secret)
+	}
+	for _, auth := range []string{"", "Bearer ", "Bearer wrong", secret, "Basic " + secret, "Bearer " + secret + "x"} {
+		if code, _ := e.remoteAdd(t, auth, "remote", constWAV(1, 5000)); code != 401 {
+			t.Errorf("authorization %q should be refused: %d", auth, code)
+		}
+	}
+	if e.r.sounds.has("remote") {
+		t.Fatal("a refused upload must not add anything")
+	}
+	if code, m := e.remoteAdd(t, "Bearer "+secret, "remote", constWAV(1, 5000)); code != 200 || !e.r.sounds.has("remote") {
+		t.Fatalf("with the secret: %d %v", code, m)
+	}
+	// the pairing test address and the preflight the browser sends first
+	req, _ := http.NewRequest("GET", e.srv.URL+"/v1/soundbites/pair", nil)
+	req.Header.Set("Authorization", "Bearer "+secret)
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+		t.Fatalf("pair test: %v %v", err, resp)
+	}
+	pre, _ := http.NewRequest("OPTIONS", e.srv.URL+"/v1/soundbites/add", nil)
+	pre.Header.Set("Origin", "chrome-extension://abcdef")
+	pre.Header.Set("Access-Control-Request-Headers", "authorization")
+	resp, err := http.DefaultClient.Do(pre)
+	if err != nil || resp.StatusCode != 204 || !strings.Contains(resp.Header.Get("Access-Control-Allow-Headers"), "Authorization") {
+		t.Fatalf("preflight: %v %v", err, resp)
+	}
+	// a web page (not an extension) is refused even with the secret
+	var buf bytes.Buffer
+	web, _ := http.NewRequest("POST", e.srv.URL+"/v1/soundbites/add", &buf)
+	web.Header.Set("Origin", "https://evil.example")
+	web.Header.Set("Authorization", "Bearer "+secret)
+	if resp, _ := http.DefaultClient.Do(web); resp.StatusCode != 403 {
+		t.Fatalf("a web page must be refused: %d", resp.StatusCode)
+	}
+}
+
+func TestPairingSecretIsOnlyShownToThePanelAndCanBeReplaced(t *testing.T) {
+	e := newEnv(t)
+	if code, _ := e.panelPost(t, "/api/pair/new", `{}`, false); code != 403 {
+		t.Fatalf("replacing without the panel header: %d", code)
+	}
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/pair", nil)
+	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 403 {
+		t.Fatalf("showing without the panel header: %d", resp.StatusCode)
+	}
+	old := e.r.pairSecret()
+	code, m := e.panelPost(t, "/api/pair/new", `{}`, true)
+	if code != 200 || m["secret"] == nil || m["secret"] == old || m["secret"] != e.r.pairSecret() {
+		t.Fatalf("new secret: %d %v (old %s)", code, m, old)
+	}
+	if code, _ := e.remoteAdd(t, "Bearer "+old, "gone", constWAV(1, 5000)); code != 401 {
+		t.Fatalf("the old secret must stop working: %d", code)
+	}
+}
+
+func TestSoundbitesAcceptRumbleSitewideNames(t *testing.T) {
+	for _, n := range []string{"r+rumbleheart", "R+Trump", "choppa"} {
+		if !sbNameRe.MatchString(n) {
+			t.Errorf("%q should be a valid name", n)
+		}
+	}
+	for _, n := range []string{"r+", "a+b", "+x", "r++x", "r+a b"} {
+		if sbNameRe.MatchString(n) {
+			t.Errorf("%q should not be a valid name", n)
+		}
+	}
+	e := newEnv(t)
+	e.waitReady(t)
+	if code, m := e.sbAdd(t, "r+rumbleheart", constWAV(1, 5000), "1", true); code != 200 {
+		t.Fatalf("add: %d %v", code, m)
+	}
+	parts, clips := e.r.sounds.splitEmotes("hello :r+rumbleheart: there")
+	if clips != 1 || len(parts) != 3 || parts[1].clip != "r+rumbleheart" {
+		t.Fatalf("split: %v", parts)
+	}
+}
+
+func TestPairingCodeFormat(t *testing.T) {
+	// The extension's tests (shared.test.js) parse this very string: change both together.
+	const want = "SVOBS1-eyJhIjoiaHR0cDovLzE5Mi4xNjguMS41MDo4Nzg3IiwicyI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2NyJ9-CRT3"
+	got := pairCode("http://192.168.1.50:8787", "0123456789abcdef01234567")
+	if got != want {
+		t.Fatalf("code: %s", got)
+	}
+	e := newEnv(t)
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/pair", nil)
+	req.Header.Set("X-Relay-Panel", "1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var m map[string]interface{}
+	json.NewDecoder(resp.Body).Decode(&m)
+	code, _ := m["code"].(string)
+	if !strings.HasPrefix(code, "SVOBS1-") || m["address"] != "http://127.0.0.1:8787" || m["local"] != true || m["secret"] != e.r.pairSecret() {
+		t.Fatalf("panel answer: %v", m)
 	}
 }

@@ -1,4 +1,4 @@
-// SimpleVoice OBS Relay: connects the VoiceStudio+SimpleVoice OBS Connector Chrome extension to OBS and
+// SimpleVoice OBS Relay: connects the VoiceStudio+SimpleVoice OBS Connector browser extension (Chrome, Firefox) to OBS and
 // speaks with its own OmniVoice engine. See README.
 //
 // Copyright (C) 2026 eikira.
@@ -29,7 +29,7 @@ import (
 //go:embed worker.py
 var workerPy []byte
 
-const version = "1.0.4"
+const version = "1.0.9"
 
 var logOut io.Writer = os.Stdout
 
@@ -177,7 +177,7 @@ func printAddresses(cfg config) {
 		fmt.Printf("  %-16s %-28s %s\n", a.Address, a.Adapter, tag)
 	}
 	fmt.Println("Choose your real home or office network, not a VPN. Save one with:  --set-host ADDRESS")
-	fmt.Println("The extension's Detect looks only on one port (now " + cfg.port + "): keep the same port in the extension.")
+	fmt.Println("The extension reaches the relay at the address in its pairing code or Relay address (port now " + cfg.port + "): after a change, paste the new pairing code.")
 }
 
 // doStop asks a running relay (on this computer) to close. Returns the exit code.
@@ -238,7 +238,7 @@ func main() {
 			fmt.Println("Could not save the setting:", err)
 			os.Exit(1)
 		}
-		fmt.Println("Port saved: " + *setPort + ". Restart the relay. Then set the same address in the extension settings (Relay address) and use the new OBS URL.")
+		fmt.Println("Port saved: " + *setPort + ". Restart the relay. Then paste the new pairing code into the extension settings (or set the new Relay address) and use the new OBS URL.")
 		return
 	}
 	if *listAddr {
@@ -296,6 +296,7 @@ func main() {
 	r.ffmpeg = findFFmpeg(cfg.engineDir, cfg.ffmpeg)
 	r.drafts = filepath.Join(dataDir(), "drafts")
 	r.sounds = newSoundbites(filepath.Join(dataDir(), "soundbites"))
+	r.pairFile = filepath.Join(dataDir(), "pairing-secret.txt")
 	eng.start()
 	var ln net.Listener
 	var err error

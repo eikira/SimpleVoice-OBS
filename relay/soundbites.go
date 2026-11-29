@@ -31,14 +31,13 @@ const (
 	sbMaxClips   = 6     // clips played from one message; further ones are dropped
 	sbMaxTotal   = 30.0  // seconds of clips in one message
 	sbMaxEntries = 300   // clips in the library
-	sbRate       = 24000 // the rate the voices speak at (clips keep their own rate, up to sbMaxRate)
 	sbMaxRate    = 48000 // clips are kept at their own rate up to this one
 	sbGapMs      = 90    // silence between pieces
 )
 
 var (
-	sbNameRe  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
-	sbTokenRe = regexp.MustCompile(`:([A-Za-z0-9_-]{1,40}):`)
+	sbNameRe  = regexp.MustCompile(`^(?:[rR]\+)?[A-Za-z0-9_-]{1,40}$`) // r+ is how Rumble writes its own emotes
+	sbTokenRe = regexp.MustCompile(`:((?:[rR]\+)?[A-Za-z0-9_-]{1,40}):`)
 )
 
 type sbEntry struct {
@@ -146,6 +145,34 @@ func (s *soundbites) remove(name string) {
 	delete(s.list, strings.ToLower(name))
 	s.saveLocked()
 }
+
+// rename gives a clip a new name and keeps its sound and volume. A name that another clip has is refused;
+// only the letters' case may change.
+func (s *soundbites) rename(name, newName string) error {
+	if !sbNameRe.MatchString(newName) {
+		return errors.New("The name may only have letters, digits, - and _ (1 to 40 characters). Write it without the colons.")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, ok := s.list[strings.ToLower(name)]
+	if !ok {
+		return errNoClip
+	}
+	if _, taken := s.list[strings.ToLower(newName)]; taken && !strings.EqualFold(name, newName) {
+		return errors.New("There is a soundbite with this name already.")
+	}
+	if !strings.EqualFold(name, newName) {
+		if err := os.Rename(s.file(name), s.file(newName)); err != nil {
+			return err
+		}
+	}
+	delete(s.list, strings.ToLower(name))
+	old.Name = newName
+	s.list[strings.ToLower(newName)] = old
+	return s.saveLocked()
+}
+
+var errNoClip = errors.New("No such soundbite.")
 
 // clipAudio is a clip as it is played: its own rate and channel count, volume applied.
 type clipAudio struct {
@@ -268,8 +295,6 @@ func parseWAVn(b []byte) (rate, ch int, pcm []byte, err error) {
 	}
 	return 0, 0, nil, errors.New("no audio data")
 }
-
-func buildWAV(rate int, pcm []byte) []byte { return buildWAVn(rate, 1, pcm) }
 
 func buildWAVn(rate, ch int, pcm []byte) []byte {
 	var buf bytes.Buffer

@@ -46,8 +46,8 @@ const (
 	linuxPythonSHA = "ac0b758b6ae4ba1cb87f7091eb6bb17c9a383a9bcdb5c18493cdd4f34e35ae8c"
 )
 
-// On the Mac and on Linux, PyPI itself carries PyTorch for Apple Silicon (with the Metal "MPS" backend), so pip
-// installs it from there. The version is the same as on Windows.
+// On the Mac and on Linux, pip installs PyTorch from PyPI itself (on the Mac with the Metal "MPS" backend
+// for Apple Silicon). The version is the same as on Windows.
 var macTorchPkgs = []string{"torch==2.8.0", "torchaudio==2.8.0"}
 
 // untarGz unpacks a .tar.gz into dst. It refuses paths that leave dst, and keeps symbolic links
@@ -134,13 +134,13 @@ func writeTarFile(path string, r io.Reader, mode os.FileMode) error {
 	return out.Close()
 }
 
-// macCheckMachine stops early on a Mac that is not Apple Silicon (no PyTorch exists for it).
 // linuxArch is the processor type on Linux; a variable so tests can change it.
 var linuxArch = runtime.GOARCH
 
 // macArch is the processor type; a variable so tests can change it.
 var macArch = runtime.GOARCH
 
+// macCheckMachine stops early on a Mac that is not Apple Silicon (no PyTorch exists for it).
 func macCheckMachine() error {
 	if macArch != "arm64" {
 		return errors.New("this Mac does not have an Apple Silicon chip (M1 or newer). PyTorch has no version for Intel Macs, so SimpleVoice OBS cannot run here")

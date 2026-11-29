@@ -462,7 +462,7 @@ func (i *installer) install(ctx context.Context) error {
 	}
 	if isUnix {
 		if isLinux {
-			i.logf("To use the relay from another computer: allow its port in the Linux firewall, for example: sudo ufw allow from 192.168.0.0/16 to any port 8787 proto tcp (your network range). The control panel's Network page explains it.")
+			i.logf("To use the relay from another computer: allow its port in the Linux firewall, for example: sudo ufw allow from 192.168.0.0/16 to any port 8787 proto tcp (your network range). The control panel shows this too.")
 		}
 		i.logf(unixPick("SimpleVoice OBS is ready. Start it from Launchpad or Spotlight (\"SimpleVoice OBS\"). Add your voices in its control panel.",
 			"SimpleVoice OBS is ready. Start it from your applications menu (\"SimpleVoice OBS\"). Add your voices in its control panel.", ""))
@@ -594,7 +594,7 @@ func (i *installer) installPython(ctx context.Context) error {
 		return err
 	}
 	if isUnix {
-		return i.installPythonMac(ctx)
+		return i.installPythonUnix(ctx)
 	}
 	if _, err := os.Stat(i.pythonExe()); err != nil {
 		zipPath := filepath.Join(i.tmpDir(), "python.zip")
@@ -635,8 +635,8 @@ func (i *installer) installPython(ctx context.Context) error {
 	return nil
 }
 
-// installPythonMac unpacks the standalone Python. It already contains pip.
-func (i *installer) installPythonMac(ctx context.Context) error {
+// installPythonUnix unpacks the standalone Python (Mac and Linux). It already contains pip.
+func (i *installer) installPythonUnix(ctx context.Context) error {
 	if isLinux && linuxArch != "amd64" {
 		return errors.New("this computer is not a 64 bit Intel/AMD machine. The Linux version supports only that")
 	}

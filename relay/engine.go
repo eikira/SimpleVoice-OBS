@@ -1,5 +1,6 @@
 // Copyright (C) 2026 eikira.
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 package main
 
 import (
@@ -483,7 +484,7 @@ func (e *engine) call(ctx context.Context, method string, port int, path string,
 	return json.Unmarshal(data, into)
 }
 
-// errBusy is returned while the model is still loading or the engine cannot work.
+// errEngine is returned while the model is still loading or the engine cannot work.
 type errEngine struct{ msg string }
 
 func (e errEngine) Error() string { return e.msg }
@@ -519,8 +520,6 @@ func (e *engine) speak(ctx context.Context, text, voice, wav, refText string, sp
 	}
 	e.mu.Lock()
 	port := e.port
-	e.mu.Unlock()
-	e.mu.Lock()
 	steps, language, numbers := e.steps, e.language, e.numbers
 	e.mu.Unlock()
 	body, _ := json.Marshal(map[string]interface{}{"text": text, "voice": voice, "wav": wav, "ref_text": refText, "speed": speed, "steps": steps, "language": language, "numbers": numbers})

@@ -1,5 +1,6 @@
 // Copyright (C) 2026 eikira.
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 package main
 
 import (
@@ -62,7 +63,7 @@ func guard(w http.ResponseWriter, req *http.Request) bool {
 		h.Set("Access-Control-Allow-Origin", o)
 		h.Set("Vary", "Origin")
 		h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		h.Set("Access-Control-Allow-Headers", "Content-Type")
+		h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 	}
 	return true
 }
@@ -168,6 +169,32 @@ func (r *relay) v1(w http.ResponseWriter, req *http.Request) {
 			list = r.sounds.entries()
 		}
 		writeJSONNoCORS(w, 200, map[string]interface{}{"soundbites": list})
+	case req.Method == http.MethodGet && req.URL.Path == "/v1/soundbites/pair":
+		if r.paired(w, req) {
+			writeOK(w) // the extension's "Test" button
+		}
+	case req.Method == http.MethodPost && req.URL.Path == "/v1/soundbites/add":
+		r.soundbiteAddRemote(w, req)
+	case req.Method == http.MethodPost && req.URL.Path == "/v1/soundbites/delete":
+		if r.paired(w, req) {
+			r.deleteSoundbite(w, req)
+		}
+	case req.Method == http.MethodPost && req.URL.Path == "/v1/soundbites/rename":
+		if r.paired(w, req) {
+			r.renameSoundbite(w, req)
+		}
+	case req.Method == http.MethodGet && req.URL.Path == "/v1/soundbites/play":
+		r.soundbitePlayRemote(w, req)
+	case req.Method == http.MethodGet && req.URL.Path == "/v1/voices/upload":
+		r.voiceUploadInfo(w, req)
+	case req.Method == http.MethodPost && req.URL.Path == "/v1/voices/draft":
+		r.voiceDraftRemote(w, req)
+	case req.Method == http.MethodGet && req.URL.Path == "/v1/voices/draft/state":
+		r.voiceDraftState(w, req)
+	case req.Method == http.MethodPost && req.URL.Path == "/v1/voices/save":
+		r.voiceSaveRemote(w, req)
+	case req.Method == http.MethodPost && req.URL.Path == "/v1/voices/discard":
+		r.voiceDiscardRemote(w, req)
 	case req.Method == http.MethodPost && req.URL.Path == "/v1/audio/speech":
 		r.speech(w, req)
 	default:
@@ -181,6 +208,11 @@ func writeJSONNoCORS(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+// writeOK answers {"ok":true}.
+func writeOK(w http.ResponseWriter) {
+	writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
 }
 
 func speechError(w http.ResponseWriter, status int, msg string) {
@@ -264,13 +296,7 @@ func (r *relay) speech(w http.ResponseWriter, req *http.Request) {
 	began := time.Now()
 	audio, err := r.speakPiece(ctx, v, text)
 	if err != nil {
-		var ee errEngine
-		code := 500
-		if errors.As(err, &ee) {
-			code = 503
-		}
-		logf("speech failed: %v", err)
-		speechError(w, code, err.Error())
+		speechFailed(w, err)
 		return
 	}
 	logf("voice \"%s\": %d characters in %.2f s", p.Voice, len([]rune(text)), time.Since(began).Seconds())
@@ -345,13 +371,7 @@ func (r *relay) speechWithClips(w http.ResponseWriter, req *http.Request, voice 
 		}
 		audio, err := r.speakPiece(ctx, v, pc.text)
 		if err != nil {
-			var ee errEngine
-			code := 500
-			if errors.As(err, &ee) {
-				code = 503
-			}
-			logf("speech failed: %v", err)
-			speechError(w, code, err.Error())
+			speechFailed(w, err)
 			return
 		}
 		rt, pcm, err := parseWAV(audio)
@@ -452,10 +472,16 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 			"language": lang, "numbers": numbers, "languages": languages, "formats": r.saveFormats()})
 	case req.Method == http.MethodGet && req.URL.Path == "/api/soundbites":
 		r.soundbiteList(w)
+	case req.Method == http.MethodGet && req.URL.Path == "/api/pair":
+		r.pairShow(w, req)
+	case req.Method == http.MethodPost && req.URL.Path == "/api/pair/new":
+		r.pairNew(w, req)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/soundbites/add":
 		r.soundbiteAdd(w, req)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/soundbites/delete":
 		r.soundbiteDelete(w, req)
+	case req.Method == http.MethodPost && req.URL.Path == "/api/soundbites/rename":
+		r.soundbiteRename(w, req)
 	case req.Method == http.MethodGet && req.URL.Path == "/api/soundbites/play":
 		r.soundbitePlay(w, req)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/voices/draft":
@@ -470,27 +496,15 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(w, req, r.draftPath(id))
 	case req.Method == http.MethodPost && req.URL.Path == "/api/voices":
-		// Saves a reviewed draft as a voice: the name, and the transcript as the user corrected it.
 		var p struct{ Draft, Name, Transcript string }
 		if !guardPanel(w, req) {
 			return
 		}
-		if json.NewDecoder(io.LimitReader(req.Body, 16<<10)).Decode(&p) != nil || !draftRe.MatchString(p.Draft) {
+		if json.NewDecoder(io.LimitReader(req.Body, 16<<10)).Decode(&p) != nil {
 			speechError(w, 400, "bad request")
 			return
 		}
-		wav, err := os.ReadFile(r.draftPath(p.Draft))
-		if err != nil {
-			speechError(w, 404, "The recording expired. Import it again.")
-			return
-		}
-		if err := r.voices.add(strings.TrimSpace(p.Name), p.Transcript, wav); err != nil {
-			speechError(w, 400, err.Error())
-			return
-		}
-		os.Remove(r.draftPath(p.Draft))
-		logf("voice added: %s", p.Name)
-		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
+		r.saveDraft(w, p.Draft, p.Name, p.Transcript)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/voices/draft/discard":
 		var p struct{ Draft string }
 		if !guardPanel(w, req) {
@@ -499,7 +513,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 		if json.NewDecoder(io.LimitReader(req.Body, 4096)).Decode(&p) == nil && draftRe.MatchString(p.Draft) {
 			os.Remove(r.draftPath(p.Draft))
 		}
-		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
+		writeOK(w)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/voices/transcribe":
 		// Listens to a voice that is already in the folder (for example one copied in by hand).
 		var p struct{ Name string }
@@ -535,7 +549,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 			speechError(w, 400, err.Error())
 			return
 		}
-		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
+		writeOK(w)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/voices/delete":
 		if !guardPanel(w, req) {
 			return
@@ -545,7 +559,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 			speechError(w, 404, "No such voice.")
 			return
 		}
-		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
+		writeOK(w)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/voices/rename":
 		if !guardPanel(w, req) {
 			return
@@ -563,7 +577,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 			speechError(w, code, err.Error())
 			return
 		}
-		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
+		writeOK(w)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/engine/mode":
 		var p struct{ Mode string }
 		if !guardPanel(w, req) {
@@ -580,7 +594,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 		r.eng.stop()
 		time.Sleep(300 * time.Millisecond)
 		r.eng.start()
-		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
+		writeOK(w)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/engine/quality":
 		var p struct{ Steps int }
 		if !guardPanel(w, req) {
@@ -595,7 +609,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 			logf("could not save the quality: %v", err)
 		}
 		r.eng.addLog("Voice quality: " + strconv.Itoa(p.Steps) + " steps.")
-		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
+		writeOK(w)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/engine/options":
 		var p struct {
 			Language string
@@ -623,7 +637,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 		r.eng.addLog("Voice options: language " + lang + ", numbers as words " + num + ".")
-		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
+		writeOK(w)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/convert":
 		if !guardPanel(w, req) {
 			return
@@ -648,7 +662,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 		r.eng.stop()
 		time.Sleep(300 * time.Millisecond)
 		r.eng.start()
-		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
+		writeOK(w)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/open-voices":
 		if !guardPanel(w, req) {
 			return
@@ -657,7 +671,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 			speechError(w, 500, "Could not open the folder.")
 			return
 		}
-		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true})
+		writeOK(w)
 	default:
 		fail(w, 404, "not found")
 	}
@@ -667,45 +681,64 @@ var draftRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 func (r *relay) draftPath(id string) string { return filepath.Join(r.drafts, id+".wav") }
 
-// newDraft takes a recording in any common format, converts it to WAV and lets the engine write
-// down what is said. Nothing becomes a voice until the user has read the text and saved it.
-func (r *relay) newDraft(w http.ResponseWriter, req *http.Request) {
-	if !guardPanel(w, req) {
-		return
+// speechFailed answers a request whose speech could not be made: 503 when the engine is the problem.
+func speechFailed(w http.ResponseWriter, err error) {
+	var ee errEngine
+	code := 500
+	if errors.As(err, &ee) {
+		code = 503
 	}
-	req.Body = http.MaxBytesReader(w, req.Body, maxUpload+(1<<20))
-	if err := req.ParseMultipartForm(8 << 20); err != nil {
-		speechError(w, 400, "The upload failed or is larger than 100 MB.")
-		return
-	}
+	logf("speech failed: %v", err)
+	speechError(w, code, err.Error())
+}
+
+// saveUpload stores the "audio" file of an upload in the drafts folder after checking that it is audio,
+// and returns its path (the caller removes it). On failure it has already answered the request.
+func (r *relay) saveUpload(w http.ResponseWriter, req *http.Request, choose string) (string, bool) {
 	f, _, err := req.FormFile("audio")
 	if err != nil {
-		speechError(w, 400, "Choose an audio file.")
-		return
+		speechError(w, 400, choose)
+		return "", false
 	}
 	defer f.Close()
 	head := make([]byte, 12)
 	if n, _ := io.ReadFull(f, head); n < 12 || !sniffAudio(head) {
 		speechError(w, 400, "This is not an audio file. Use WAV, FLAC, MP3, AAC, M4A or OGG.")
-		return
+		return "", false
 	}
 	f.Seek(0, io.SeekStart)
 	os.MkdirAll(r.drafts, 0o755)
-	r.cleanDrafts()
 	in, err := os.CreateTemp(r.drafts, "in-*")
 	if err != nil {
 		speechError(w, 500, "Could not save the upload.")
-		return
+		return "", false
 	}
-	defer os.Remove(in.Name())
 	_, err = io.Copy(in, f)
 	in.Close()
 	if err != nil {
+		os.Remove(in.Name())
 		speechError(w, 400, "The upload failed.")
+		return "", false
+	}
+	return in.Name(), true
+}
+
+// prepareDraft takes a recording in any common format (up to limit bytes) and converts it to WAV in the
+// drafts folder. On failure it has already answered the request.
+func (r *relay) prepareDraft(w http.ResponseWriter, req *http.Request, limit int64) (id string, secs float64, ok bool) {
+	req.Body = http.MaxBytesReader(w, req.Body, limit+(1<<20))
+	if err := req.ParseMultipartForm(8 << 20); err != nil {
+		speechError(w, 400, fmt.Sprintf("The upload failed or is larger than %d MB.", limit>>20))
 		return
 	}
-	id := randomHex(8)
-	if err := toWAV(req.Context(), r.ffmpeg, in.Name(), r.draftPath(id), maxSecs+1); err != nil {
+	r.cleanDrafts()
+	in, saved := r.saveUpload(w, req, "Choose an audio file.")
+	if !saved {
+		return
+	}
+	defer os.Remove(in)
+	id = randomHex(8)
+	if err := toWAV(req.Context(), r.ffmpeg, in, r.draftPath(id), maxSecs+1); err != nil {
 		os.Remove(r.draftPath(id))
 		speechError(w, 400, err.Error())
 		return
@@ -722,15 +755,58 @@ func (r *relay) newDraft(w http.ResponseWriter, req *http.Request) {
 		speechError(w, 400, fmt.Sprintf("This recording is longer than %d seconds. Use a shorter one: 5 to %d seconds of one clear speaker.", maxSecs, maxSecs))
 		return
 	}
-	out := map[string]interface{}{"ok": true, "draft": id, "seconds": secs}
-	ctx, cancel := context.WithTimeout(req.Context(), 3*time.Minute)
+	return id, secs, true
+}
+
+// transcribeDraft lets the engine write down what is said in a draft. A failure is not fatal: note says
+// why, and the user types the words.
+func (r *relay) transcribeDraft(ctx context.Context, id string) (text, note string) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	text, err := r.eng.transcribe(ctx, r.draftPath(id))
+	t, err := r.eng.transcribe(ctx, r.draftPath(id))
 	if err != nil {
-		out["note"] = "The words could not be written down automatically (" + err.Error() + "). Type them in."
+		note = "The words could not be written down automatically (" + err.Error() + "). Type them in."
 	}
-	out["transcript"] = strings.TrimSpace(text)
+	return strings.TrimSpace(t), note
+}
+
+// newDraft takes a recording in any common format, converts it to WAV and lets the engine write
+// down what is said. Nothing becomes a voice until the user has read the text and saved it.
+func (r *relay) newDraft(w http.ResponseWriter, req *http.Request) {
+	if !guardPanel(w, req) {
+		return
+	}
+	id, secs, ok := r.prepareDraft(w, req, maxUpload)
+	if !ok {
+		return
+	}
+	out := map[string]interface{}{"ok": true, "draft": id, "seconds": secs}
+	text, note := r.transcribeDraft(req.Context(), id)
+	if note != "" {
+		out["note"] = note
+	}
+	out["transcript"] = text
 	writeJSONNoCORS(w, 200, out)
+}
+
+// saveDraft makes a voice of a reviewed draft: the name, and the transcript as the user corrected it.
+func (r *relay) saveDraft(w http.ResponseWriter, draft, name, transcript string) {
+	if !draftRe.MatchString(draft) {
+		speechError(w, 400, "bad request")
+		return
+	}
+	wav, err := os.ReadFile(r.draftPath(draft))
+	if err != nil {
+		speechError(w, 404, "The recording expired. Import it again.")
+		return
+	}
+	if err := r.voices.add(strings.TrimSpace(name), transcript, wav); err != nil {
+		speechError(w, 400, err.Error())
+		return
+	}
+	os.Remove(r.draftPath(draft))
+	logf("voice added: %s", name)
+	writeOK(w)
 }
 
 // cleanDrafts removes recordings that were imported but never saved.
@@ -741,13 +817,4 @@ func (r *relay) cleanDrafts() {
 			os.Remove(filepath.Join(r.drafts, e.Name()))
 		}
 	}
-}
-
-// num reads a number from the request, falls back to def, and keeps it inside [lo, hi].
-func num(m map[string]interface{}, key string, def, lo, hi float64) float64 {
-	v, ok := m[key].(float64)
-	if !ok || v != v {
-		return def
-	}
-	return math.Max(lo, math.Min(hi, v))
 }

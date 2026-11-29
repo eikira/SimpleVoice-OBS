@@ -15,10 +15,20 @@ textarea{width:100%;box-sizing:border-box}
 .ready{background:var(--ok);color:#fff}.starting{background:var(--warn);color:#fff}.bad{background:var(--bad);color:#fff}
 .small{font-size:13px;opacity:.75}.warn{color:var(--warn)}code{background:var(--b);padding:1px 5px;border-radius:4px}
 .off{opacity:.45}
+details.addbox{margin:4px 0}details.addbox>summary{cursor:pointer;font-weight:600}details.addbox.nogo>summary{pointer-events:none;opacity:.5}
+details.info{margin:4px 0}details.info>summary{cursor:pointer;font-size:12px;opacity:.7;list-style:none;width:max-content}details.info>summary::-webkit-details-marker{display:none}details.info>summary::before{content:"\25B8  "}details.info[open]>summary::before{content:"\25BE  "}details.info>.lines{font-size:13px;opacity:.75;margin:4px 0 0 14px;padding-left:10px;border-left:2px solid var(--b,#888)}.lines>div,.plain>div{margin:2px 0}.plain{font-size:13px;opacity:.75;margin:4px 0}
 pre{max-height:180px;overflow:auto;font-size:12px;white-space:pre-wrap}
 </style></head><body>
 <h1>SimpleVoice OBS</h1>
 <div class="small">Free and open source (GPL-3.0). Voice model: OmniVoice, for non-commercial use.</div>
+
+<h2>Pairing</h2>
+<div class="card">
+<div class="row" style="margin-top:6px"><b style="min-width:7em">Secret</b><code id="pairsec" class="grow">...</code><button id="paircopy">Copy</button><button id="pairnew">New secret</button></div>
+<div class="row" style="margin-top:6px"><b style="min-width:7em">Pairing code</b><code id="paircode" class="grow" style="word-break:break-all;font-size:11px">...</code><button id="paircodecopy">Copy</button></div>
+<div class="small warn" id="pairlocal" style="margin-top:6px"></div>
+<details class="info"><summary>Info</summary><div class="lines"><div>The <b>secret</b> alone lets the extension add, play, rename and remove soundbites, and add voices.</div><div>The <b>pairing code</b> holds the secret and this relay's address. Paste it into the extension and click Connect: it sets the address, selects SimpleVoice OBS and loads the voices and soundbites.</div><div>Anyone who has the secret or the code can do that, so keep them to yourself.</div><div><b>New secret</b> replaces both: the old ones stop working.</div></div></details>
+</div>
 
 <h2>Engine</h2>
 <div class="card"><div class="row"><span id="state" class="pill starting">...</span><span id="msg" class="grow"></span>
@@ -44,19 +54,26 @@ pre{max-height:180px;overflow:auto;font-size:12px;white-space:pre-wrap}
 
 <h2>Connect the extension</h2>
 <div class="card" id="fwlinux" style="display:none"><b>Linux:</b> to use this relay from another computer, allow its port in the firewall: <code>sudo ufw allow from 192.168.0.0/16 to any port 8787 proto tcp</code> (your network range and port). The <b>Network</b> page has more.</div>
-<div class="card">In the <b>VoiceStudio+SimpleVoice OBS Connector</b> extension (0.2.0 or newer) open Settings, section 2, choose <b>SimpleVoice OBS</b> (or click <b>Detect</b>) and click <b>Load voices</b> in section 3. Its address is the <b>Relay address</b> (<code id="addr"></code>). Then copy the OBS Browser Source URL from the extension into OBS as before.<br>OBS or the extension on <b>another computer</b>? Choose the network address on the <a href="/network" target="_blank">Listening address</a> page. Pick your real home or office network, not a VPN. This control panel stays on this computer.</div>
+<div class="card"><div class="plain">In the <b>VoiceStudio+SimpleVoice OBS Connector</b> extension open Settings, paste the pairing code (or the secret) from the Pairing section above into the first line and click <b>Connect</b>. It selects SimpleVoice OBS and loads the voices and soundbites.</div>
+<div class="plain">Relay address: <code id="addr"></code></div>
+<details class="info"><summary>Info</summary><div class="lines"><div>Extension 0.3.2 or newer. Then copy the OBS Browser Source URL from the extension into OBS as before.</div><div>OBS or the extension on <b>another computer</b>? Choose the network address on the <a href="/network" target="_blank">Listening address</a> page.</div><div>Pick your real home or office network, not a VPN. This control panel stays on this computer.</div></div></details></div>
 
 <h2>Voices</h2>
 <details id="vdet"><summary id="vsum" class="small">Voices</summary><div id="voices"></div></details>
 <div class="row" style="margin-top:8px"><button id="openDir">Open voices folder</button><span class="small" id="dir"></span></div>
 
 <h2>Add a voice</h2>
+<div class="small warn" id="addwhy" style="margin:0 0 6px"></div>
+<details id="addbox" class="addbox"><summary>Recording and name</summary>
 <form id="add" class="card">
+<fieldset id="addset" style="border:0;padding:0;margin:0;min-width:0">
 <div class="row"><input class="grow" id="name" placeholder="Name, for example Anna" maxlength="60">
 <input class="grow" id="file" type="file" accept=".wav,.flac,.mp3,.aac,.m4a,.ogg,.opus,audio/*" required></div>
-<p class="small">WAV, FLAC, MP3, AAC, M4A or OGG: a clean recording of one speaker. 3 to 10 seconds works best; up to 20 seconds is accepted and longer recordings are refused. No music. Cloning needs the graphics card engine. The words are written down automatically for you to check.</p>
+<details class="info"><summary>Info</summary><div class="lines"><div>WAV, FLAC, MP3, AAC, M4A or OGG: a clean recording of one speaker. No music.</div><div>3 to 10 seconds works best; up to 20 seconds is accepted and longer recordings are refused.</div><div>Cloning needs the graphics card engine. The words are written down automatically for you to check.</div></div></details>
 <div class="row"><button class="main" id="import">Import</button><span id="addmsg"></span></div>
+</fieldset>
 </form>
+</details>
 <div id="review" class="card" hidden>
 <b>Check the words</b>
 <p class="small">Listen, and fix the text so it matches exactly what is said. Better text gives a better voice.</p>
@@ -80,7 +97,8 @@ pre{max-height:180px;overflow:auto;font-size:12px;white-space:pre-wrap}
 
 <h2>Soundbites (beta)</h2>
 <div class="card" id="sbcard">
-<div class="small">Play a sound clip when a chat message contains an emote, written <b>:name:</b> (the way Rumble writes its emotes). Nothing is spoken for the clip. Text before and after it is spoken as usual, and everything is played in the order it was written.</div>
+<div class="plain">Play a sound clip when a chat message contains an emote, written <b>:name:</b>.</div>
+<details class="info"><summary>Info</summary><div class="lines"><div>This is the way Rumble writes its emotes. Nothing is spoken for the clip.</div><div>Text before and after it is spoken as usual, and everything is played in the order it was written.</div></div></details>
 <div class="row" style="margin-top:8px"><label for="sbname"><b>Emote name</b></label><input type="text" id="sbname" placeholder="choppa" maxlength="40" size="14">
 <span class="small">without the colons</span></div>
 <div class="row" style="margin-top:8px"><label for="sbfile"><b>Sound</b></label><input type="file" id="sbfile" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aac" class="grow">
@@ -104,7 +122,10 @@ let S=null;
    pl.onclick=()=>{const a=$('sbau');a.src='/api/soundbites/play?name='+encodeURIComponent(e.name)+'&t='+Date.now();a.play().catch(()=>{})};
    const dl=document.createElement('button');dl.textContent='Remove';
    dl.onclick=async()=>{await fetch('/api/soundbites/delete',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:J({name:e.name})});sbl()};
-   row.append(nm,pl,dl);box.appendChild(row)})};
+   const rn=document.createElement('button');rn.textContent='Rename';
+   rn.onclick=async()=>{const n=prompt('New name for the soundbite :'+e.name+':',e.name);if(n===null||n.trim()===e.name)return;
+    const j=await (await fetch('/api/soundbites/rename',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:J({name:e.name,newName:n})})).json();if(!j.ok)alert(j.error);sbl()};
+   row.append(nm,pl,rn,dl);box.appendChild(row)})};
   $('sbadd').onclick=async()=>{const m=$('sbmsg'),b=$('sbadd'),f=$('sbfile').files[0];
    if(!$('sbname').value.trim()){m.textContent='Type the emote name first.';m.className='small warn';return}
    if(!f){m.textContent='Choose a sound file.';m.className='small warn';return}
@@ -114,8 +135,15 @@ let S=null;
     if(!r.ok||!j.ok){m.textContent=j.error||'It did not work.';m.className='small warn';return}
     m.textContent='Added.';$('sbname').value='';$('sbfile').value='';sbl()}
    catch(e){m.textContent='It did not work.';m.className='small warn'}finally{b.disabled=false}};
+  const copyText=async(id,btn)=>{try{await navigator.clipboard.writeText($(id).textContent);btn.textContent='Copied'}catch{const r=document.createRange();r.selectNodeContents($(id));getSelection().removeAllRanges();getSelection().addRange(r)}setTimeout(()=>btn.textContent='Copy',1500)};
+  const pairLoad=async(path,method)=>{try{const j=await (await fetch(path,{method:method,headers:H})).json();$('pairsec').textContent=j.secret||'not available';$('paircode').textContent=j.code||'not available';
+   $('pairlocal').textContent=j.local?'The relay listens only on this PC ('+j.address+'), so the pairing code works on this PC only. To use it from another computer, choose the network address first (Listening address page).':''}catch{$('pairsec').textContent='not available';$('paircode').textContent='not available'}};
+  $('paircopy').onclick=()=>copyText('pairsec',$('paircopy'));
+  $('paircodecopy').onclick=()=>copyText('paircode',$('paircodecopy'));
+  $('pairnew').onclick=()=>{if(confirm('Make a new secret? Every extension that has the old secret or pairing code will have to be given the new one.'))pairLoad('/api/pair/new','POST')};
+  pairLoad('/api/pair','GET');
   sbl();window.sbRefresh=sbl}
-let editing=false,busyReview=false,draft='';
+let editing=false,busyReview=false,draft='',addWas=null;
 $('addr').textContent=location.origin;
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 async function refresh(){
@@ -132,6 +160,7 @@ async function refresh(){
   const q=$('quality');if(document.activeElement!==q){if(![...q.options].some(o=>+o.value===s.steps))q.append(new Option('Custom ('+s.steps+' steps, set in settings.txt)',s.steps));q.value=s.steps}
   $('asr').textContent=e.transcription=='ready'?'Writing down recordings: ready.':e.transcription=='error'?'Writing down recordings is not available: '+(e.transcriptionError||'unknown problem')+' Type the words in yourself.':'Writing down recordings: loading the model, this takes a minute after start...';
   const cpu=e.kind=='cpu';
+  {const ok=e.kind=='gpu'&&e.state=='ready';$('addset').disabled=!ok;$('add').classList.toggle('off',!ok);$('addbox').classList.toggle('nogo',!ok);if(ok!==addWas){$('addbox').open=ok;addWas=ok}$('addwhy').textContent=ok?'':cpu?'Adding a voice needs the graphics card engine. The processor engine is running.':'The graphics card engine is not loaded yet ('+e.state+'). Adding a voice works when it is ready.'}
   {const ts=$('ts'),ref=!cpu&&!(s.samples||[]).some(n=>n.toLowerCase()===$('tv').value.toLowerCase());for(const o of ts.options){o.hidden=o.disabled=ref&&parseFloat(o.value)<0.8}
    if(ref&&parseFloat(ts.value)<0.8)ts.value='0.8';
    $('spnote').textContent=ref?'Imported voices go down to 0.8 only: slower speeds make the recording leak into the speech.':''}

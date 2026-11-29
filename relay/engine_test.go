@@ -2,6 +2,7 @@
 
 // Copyright (C) 2026 eikira.
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 package main
 
 import (
@@ -72,6 +73,7 @@ func newEnvMode(t *testing.T, mode string) *env {
 	r.ffmpeg = findFFmpeg(dir, "")
 	r.drafts = filepath.Join(dir, "drafts")
 	r.sounds = newSoundbites(filepath.Join(dir, "soundbites"))
+	r.pairFile = filepath.Join(dir, "pairing-secret.txt")
 	eng.start()
 	srv := httptest.NewServer(r)
 	t.Cleanup(func() { srv.Close(); eng.stop() })

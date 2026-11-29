@@ -3,6 +3,20 @@
 Version numbers: the first production release is 1.0.0. Updates go up by 0.0.1 (1.0.1, 1.0.2, ... 1.0.9), then 1.1.0.
 Each entry says what changed and what is **not verified**.
 
+## 1.0.9 (test build, not released)
+
+Works with extension 0.3.2 (beta 7 or newer). Everything since 1.0.4 is in this entry.
+
+- **New: the extension adds soundbites and voices, also from another computer.** Everything needs the pairing secret; without it nothing of an upload is read and the answer comes after half a second. Other web pages are refused. The secret is kept in `pairing-secret.txt` in the data folder. Only share it with your own extension.
+  - Soundbites: `/v1/soundbites/add`, `play`, `rename`, `delete`. Uploads are limited to 50 MB. Names may start with `r+` for Rumble's own emotes (for example `r+rumbleheart`).
+  - Voices (graphics card engine only): `GET /v1/voices/upload` says whether it is possible and whether the engine is busy. `POST /v1/voices/draft` takes the recording (3 to 10 seconds work best, up to 20 are accepted) and answers at once; the engine writes down the words in the background, the extension asks `GET /v1/voices/draft/state`. Then `POST /v1/voices/save` makes the voice (or `/v1/voices/discard`). One recording at a time (a second one gets 409). The processor engine refuses (409).
+- **Pairing code.** The control panel has a "Pairing" section at the top with the secret and one line, the pairing code, that holds the secret and the relay's address. Each has its own Copy button. "New secret" replaces both. If the relay listens only on this PC, a warning says the code then works on this PC only.
+- **Control panel:** Rename for soundbites (a name that another soundbite has is refused; only the case may change). Long notes are short lines folded behind an "Info" arrow. Add a voice is folded and grayed out (and says why) while the graphics card engine is not running and ready. The extension texts no longer mention the removed Detect.
+- **Setup:** the three quick choices are stacked, bold and big; the chosen one is dark green, the others dark red. Without a usable graphics card, EVERYTHING is grayed out and cannot be clicked; PROCESSOR ENGINE ONLY is marked.
+- **Cleanup:** the upload check and the "speech failed" answer exist once instead of twice; a stray test program was removed from the connector relay folder. Unused code removed (a number helper, two helpers only tests used); the worker answers an unknown address instead of leaving the call open; texts that still said to set the Relay address after a port change now say to paste the new pairing code.
+- Tests: `remote_test.go` (secret for every new address, rename rules, busy refusal, processor engine refusal), pairing code format (the same test code is in the extension tests), Setup source test.
+- **Not verified:** the Windows run of this exact build and the panel and Setup in the real windows (checked in Chrome only); the pairing code from a second computer; a voice upload with the real graphics card engine (tests use the fake engine) and how long the first transcription takes after the engine starts (the extension waits 2 minutes); Setup on a real PC without a graphics card; macOS voice cloning; soundbite storage is unchanged (see 1.0.4).
+
 ## 1.0.4
 
 Works with extension 0.3.1 (soundbites need it), and 0.3.0 / 0.2.0 for everything else. Installers for Windows, Linux and macOS (Apple Silicon).

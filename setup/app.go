@@ -22,7 +22,7 @@ var payload embed.FS
 const (
 	appName = "SimpleVoice OBS"
 	// setupBuild numbers the test builds of the installer. It shows in the window, the log, the Apps list and the file name.
-	setupBuild = "1.0.4"
+	setupBuild = "1.0.9"
 	regUninst  = `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\SimpleVoiceOBS`
 	runValue   = "SimpleVoiceOBS"
 	regRun     = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`

@@ -38,7 +38,7 @@ Older NVIDIA cards (GTX 10 series and before) and AMD or Intel graphics cards ca
 1. Download the zip for your system from the releases page and unzip it: `SimpleVoice-OBS-Setup-<version>-Windows.zip`, `-Linux.zip` or `-macOS.zip`.
 2. Start the Setup (Windows: double-click `SimpleVoice-OBS-Setup.exe`; Linux and macOS: make the file executable with `chmod +x` and run it), tick what you want (**Soundbites only (smallest)** unticks every voice engine: only sound clips for emotes will play, no speech), accept the licence note if the voice model is ticked, click **Install**. The size shown updates with what you tick.
 3. When it finishes, the control panel opens. Add a voice and press **Generate** in the Test section.
-4. In the **VoiceStudio+SimpleVoice OBS Connector** extension (0.3.1 recommended) open Settings, section 2, choose **SimpleVoice OBS** (or click **Detect**), then click **Load voices** in section 3. Keep your OBS Browser Source URL as it is.
+4. In the **VoiceStudio+SimpleVoice OBS Connector** extension (0.3.2 or newer) open Settings, paste the **pairing code** from the control panel (section Pairing) and click **Connect**. It selects SimpleVoice OBS and loads the voices and soundbites. Keep your OBS Browser Source URL as it is.
 
 Setup needs no administrator rights and does not send anything anywhere. Where it installs:
 
@@ -54,9 +54,11 @@ During install, Setup downloads from python.org (Linux and macOS: github.com), p
 
 ## Soundbites (beta)
 
-New in 1.0.4. Soundbites work in the author's tests but have had little real-world use, so expect rough edges and tell us what breaks. They do not change how your voices and normal speech work.
+Soundbites work in the author's tests but have had little real-world use, so expect rough edges and tell us what breaks. They do not change how your voices and normal speech work.
 
-Play a sound clip for an emote written like `:choppa:` (Rumble style). In the control panel, section *Soundbites (beta)*, give the emote name (without colons), choose a sound file (up to 15 seconds) and set a volume. A chat message with `:choppa:` plays the clip; text before and after it is spoken in the written order (speech, clip, speech) as one piece. A stereo clip stays stereo. Needs extension 0.3.1.
+Play a sound clip for an emote written like `:choppa:` (Rumble style). In the control panel, section *Soundbites (beta)*, give the emote name (without colons), choose a sound file (up to 15 seconds) and set a volume. A chat message with `:choppa:` plays the clip; text before and after it is spoken in the written order (speech, clip, speech) as one piece. A stereo clip stays stereo. Needs extension 0.3.2 or newer.
+
+**Add clips from the extension (also from another computer):** copy the *pairing secret* from the same panel section into the extension's settings, paste the address of a Rumble or YouTube stream (or type the emote name), pick a sound, and press *Add as soundbite*. The extension can also play, rename and remove clips, and add a voice from a recording (graphics card engine only). Anyone who has the secret can add clips, so keep it to yourself; *New secret* replaces it.
 
 ## Another computer: listening address
 
@@ -64,7 +66,7 @@ By default only this PC can reach the relay. To use OBS or the extension on anot
 
 - lists the addresses of this PC with the **adapter name** of each; private ranges are offered, VPN-looking adapters and 100.64.x.x are marked red,
   other addresses need a confirmation;
-- says: **choose your real home or office network, not a VPN adapter**, and **the extension's Detect looks on one port only, so the port must match**;
+- says: **choose your real home or office network, not a VPN adapter**, and **after a change paste the new pairing code into the extension**;
 - shows the address to enter in the extension, with a Copy button.
 
 Saving restarts the relay. After the restart it makes one short connection attempt to the gateway of that network so that Windows Firewall or
@@ -91,7 +93,7 @@ To remove everything, open the Setup again and use **Uninstall**, or use Windows
 |---|---|
 | **SimpleVoice OBS** | this whole product |
 | **SimpleVoice OBS Relay** | the background program (`SimpleVoiceOBSRelay.exe`) |
-| **VoiceStudio+SimpleVoice OBS Connector** | the Chrome extension, version 0.2.0 or newer (before 0.2.0 it was called "VoiceStudio OBS Connector" and worked with VoiceStudio only) |
+| **VoiceStudio+SimpleVoice OBS Connector** | the Chrome/Firefox extension, version 0.3.2 or newer for everything described here |
 | **VoiceStudio OBS Connector Relay** | the separate standalone relay for VoiceStudio. SimpleVoice OBS is a replacement for it that also brings its own voices. |
 | **OmniVoice**, **Kokoro** | the voice models used by the graphics card and processor engine |
 

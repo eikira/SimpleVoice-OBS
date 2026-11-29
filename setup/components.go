@@ -63,8 +63,6 @@ func (i *installer) components() (list []compInfo, libs compInfo) {
 	if isMac {
 		for k := range list {
 			switch list[k].ID {
-			case "base":
-				list[k].Detail = "SimpleVoice OBS Relay with soundbites (sound clips for emotes), Python, audio conversion (ffmpeg). Always installed. On its own it plays sound clips but does not read text aloud."
 			case "cpu":
 				list[k].Detail = "Built-in voices, no cloning. Also makes the sample voices you tick below for the cloning engine."
 			case "gpu":

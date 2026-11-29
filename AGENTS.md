@@ -4,9 +4,9 @@ Read this first if you are an AI assistant (or a developer) taking over SimpleVo
 Together with the source, this file is enough to continue the project. Details of the design are in `docs/ARCHITECTURE.md`.
 
 ## 1. What the product is
-**SimpleVoice OBS** lets a streamer type text and have it spoken in a chosen voice into OBS. A Windows installer (Setup) installs a
+**SimpleVoice OBS** lets a streamer type text and have it spoken in a chosen voice into OBS. An installer (Setup; Windows, Linux, macOS) installs a
 background program (the Relay) and an engine (Python, PyTorch, OmniVoice for the graphics card, Kokoro for the processor, Whisper for transcribing).
-Owner: eikira. Licence: GPL-3.0. Version 1.0.0 is the first production release; 1.0.4 is the current one.
+Owner: eikira. Licence: GPL-3.0. Version 1.0.0 is the first production release; 1.0.9 (test build) is the current one; 1.0.4 is the last published one.
 
 ## 2. Names (use exactly these)
 | Thing | Name |
@@ -14,8 +14,8 @@ Owner: eikira. Licence: GPL-3.0. Version 1.0.0 is the first production release; 
 | Product | SimpleVoice OBS |
 | Background program | SimpleVoice OBS Relay (`SimpleVoiceOBSRelay.exe`, tray tooltip) |
 | Installer | `SimpleVoice-OBS-Setup.exe` (`SimpleVoice-OBS-Setup-<version>-Windows.zip`), `SimpleVoice-OBS-Setup-linux-amd64` (`...-Linux.zip`), `SimpleVoice-OBS-Setup-macOS-arm64` (`...-macOS.zip`) |
-| Chrome extension | VoiceStudio+SimpleVoice OBS Connector (formerly "VoiceStudio OBS Connector"; the rename and re-release are a separate, later job) |
-| Standalone relay for VoiceStudio | VoiceStudio OBS Connector Relay (not renamed; may get a tiny rebuild for the extension name) |
+| Chrome extension | VoiceStudio+SimpleVoice OBS Connector (formerly "VoiceStudio OBS Connector") |
+| Standalone relay for VoiceStudio | VoiceStudio OBS Connector Relay |
 | Voice model | OmniVoice (this stays the engine name) |
 | Install folder | `%LOCALAPPDATA%\SimpleVoice-OBS` |
 | Data folder | `%LOCALAPPDATA%\SimpleVoiceOBS` (`relay.log`) |
@@ -70,17 +70,19 @@ Verified by the owner on test builds: the graphics card engine loads and speaks,
 ## 9. Pinned versions
 Python 3.11.9 embeddable, torch and torchaudio 2.8.0+cu128, `omnivoice==0.2.1`, `kokoro-onnx==0.6.1`, Whisper large-v3-turbo, imageio-ffmpeg. Size figures in Setup (`components.go`) are estimates; update them when versions change.
 
-## 9b. Features of 1.0.4
-- **Soundbites** (`relay/soundbites.go`, `soundbites_http.go`, `speechWithClips` in `speech.go`): a clip keeps its own rate (up to 48 kHz) and channels (mono or stereo; `toClipWAV` in `audio.go`). A message with clips is made as ONE WAV: all spoken pieces first, then everything is joined in the written order with 90 ms gaps. Output format = highest rate and most channels of its pieces; mono speech is repeated in both channels next to a stereo clip (`toStereo`); different rates are fixed with ffmpeg (`resamplePCM`). A clip-only message plays in the clip's own format. Test: `TestSoundbitesStereoStaysStereo`. Parked on purpose (they change how voices are stored): FLAC storage for clips and voices, and a soundbites-only Setup option.
+## 9a. Feature map (as of 1.0.9)
+- **Soundbites** (`relay/soundbites.go`, `soundbites_http.go`, `speechWithClips` in `speech.go`): a clip keeps its own rate (up to 48 kHz) and channels (mono or stereo; `toClipWAV` in `audio.go`). A message with clips is made as ONE WAV: all spoken pieces first, then everything is joined in the written order with 90 ms gaps. Output format = highest rate and most channels of its pieces; mono speech is repeated in both channels next to a stereo clip (`toStereo`); different rates are fixed with ffmpeg (`resamplePCM`). A clip-only message plays in the clip's own format. Test: `TestSoundbitesStereoStaysStereo`. Parked on purpose (they change how voices are stored): FLAC storage for clips and voices.
+- **Pairing** (all remote calls are behind `paired`): `Authorization: Bearer <secret>`; secret in `pairing-secret.txt`, shown to the panel only by `/api/pair` and `/api/pair/new`. The pairing code is `SVOBS1-<base64url JSON {"a":address,"s":secret}>-<4 check chars>` (`pairInfo`, `pairCode`, `pairCheck` in `soundbites_http.go`; test `TestPairingCodeFormat`, the same vector is in the extension tests). `guard()` allows the extension origin and the Authorization header; `/api/soundbites/add` stays panel-only. Names may start with `r+` (`sbNameRe`).
+- **Remote manage:** soundbites `add`, `play` (GET), `rename`, `delete` (shared cores `deleteSoundbite`, `renameSoundbite`). Voices: `GET /v1/voices/upload`, `POST /v1/voices/draft`, `GET /v1/voices/draft/state`, `POST /v1/voices/save`, `POST /v1/voices/discard` (`voices_remote.go`; one job at a time in `job`, transcription in a goroutine; graphics card engine only). The panel's draft/save code is shared (`prepareDraft`, `transcribeDraft`, `saveDraft`, `saveUpload`, `speechFailed`, `writeOK` in `speech.go`). Upload limit from the network: `maxRemoteUpload` = 50 MB. Tests: `remote_test.go`.
 - **Soundbites only:** Setup allows no engine ticked (`handleStart` in `main.go` has no engine check; `planned()` then counts only the basic program). `engine.supervise` reports "Soundbites only" instead of "Engine files not found" when neither model folder exists. The licence box in `ui.html` shows only when the graphics card engine is ticked or installed.
+- **Setup quick choices** (`quick()` in `setup/ui.html`): without a usable graphics card EVERYTHING is grayed out and ignored, PROCESSOR ENGINE ONLY is marked. Guarded by a source test (`setup/quick_test.go`).
 - **GTX 16 series** is tier "low" in `rate()` (`components.go`): works, very slow, not recommended. The text is in Setup, the component list and the README.
 - **Linux and macOS** share one code path in Setup (`isUnix`, `macapp.go`, `platform.go`); Linux is 64 bit Intel/AMD only, macOS Apple Silicon only.
 
 ## 10. Parked work
-1. (Done, extension 0.2.0: renamed, engine choice and Detect. The extension will read `min_speed` and limit its speed choices in a later update, 0.2.1.) Old note: rename the Chrome extension and add a switch between VoiceStudio and SimpleVoice. Needs the extension source; protocolVersion is 2 and `relay/tests` document the protocol.
-2. (Done, relay 0.0.8.) Tiny rebuild of the standalone VoiceStudio OBS Connector Relay for the connector name in its texts.
-3. Native Win32 setup wizard.
-4. cu126 build for GTX 10 cards. AMD support (needs a tester).
+1. The extension could read `min_speed` and limit its speed choices (not done). Protocol: protocolVersion is 2 and `relay/tests` document the protocol.
+2. Native Win32 setup wizard.
+3. cu126 build for GTX 10 cards. AMD support (needs a tester).
 
 ## 11. Release procedure
 1. Change code, run `./test.sh`.

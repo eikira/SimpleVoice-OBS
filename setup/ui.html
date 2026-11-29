@@ -18,8 +18,8 @@ label{display:block;margin:5px 0}
 .err{color:#d32f2f}.ok{color:#1b873f}.small{font-size:13px;opacity:.75}
 pre{height:240px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#0003;padding:8px;border-radius:6px}
 [hidden]{display:none!important}
-.row{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-top:1px solid var(--line)}
-.row:first-of-type{border-top:0}.row label{flex:1;margin:0}.row .sz{white-space:nowrap;text-align:right;min-width:90px}
+.row{display:flex;gap:10px;align-items:flex-start;padding:7px 10px;margin:5px 0;border:1px solid transparent;border-radius:8px}
+.row label{flex:1;margin:0}.row .sz{white-space:nowrap;text-align:right;min-width:90px}
 .row .d{display:block;font-size:12.5px;opacity:.7}.tag{color:#1b873f;font-size:12.5px}
 .vox{margin:0 0 6px 26px;padding:6px 0 4px;font-size:13.5px}.vox .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 10px}
 .vox label{margin:2px 0}.vox .gray{opacity:.5}.vox .z{opacity:.65}
@@ -28,6 +28,12 @@ pre{height:240px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#0
 .nogpu span{display:block;font-weight:400;margin-top:4px}
 .i{display:inline-block;width:17px;height:17px;line-height:17px;text-align:center;border:1px solid var(--line);border-radius:50%;font-size:12px;cursor:help;margin-left:6px}
 .total{margin-top:8px;font-weight:600}a{color:var(--acc)}
+:root{--go:#14632c;--no:#8b1a1a}@media (prefers-color-scheme:dark){:root{--go:#4cc26e;--no:#e07070}}
+.quick{margin:10px 0 4px}.quick a.q{display:block;margin:5px 0;padding:6px 12px;font-size:17px;font-weight:700;text-decoration:none;color:var(--no);border:1px solid transparent;border-radius:8px}
+.quick a.q small{display:block;font-size:12.5px;font-weight:400;opacity:.85}
+.quick a.q.sel{color:var(--go);border-color:var(--go);text-decoration:underline}
+.quick a.q.off{opacity:.4;cursor:not-allowed;text-decoration:none}
+.row.on{border-color:var(--go);color:var(--go)}.row.off{color:var(--no)}.row.on .d,.row.off .d{color:inherit}
 </style>
 </head>
 <body>
@@ -43,11 +49,11 @@ pre{height:240px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#0
   <div class="nogpu" id="nogpu" hidden></div>
   <div class="box" id="parts">
     <b>What to install</b>
+    <div class="quick"><a href="#" class="q" id="pAll">EVERYTHING</a><a href="#" class="q" id="pCpu">PROCESSOR ENGINE ONLY</a><a href="#" class="q" id="pSb">SOUNDBITES ONLY<small>smallest</small></a></div>
     <div id="rows"></div>
     <div id="total" class="total"></div>
     <div class="small" id="gpunote"></div>
     <p class="small">Sizes are estimates. Parts that are already installed are not downloaded again. Install folder: <code id="dir"></code></p>
-    <p class="small"><a href="#" id="pAll">Everything</a> &middot; <a href="#" id="pCpu">Processor engine only</a> &middot; <a href="#" id="pSb">Soundbites only (smallest)</a></p>
   </div>
   <div class="box licence" id="lic">
     <p>The voice model (OmniVoice) is licensed CC-BY-NC: use it for <b>non-commercial purposes only</b>. Only clone voices you are allowed to clone.</p>
@@ -76,7 +82,7 @@ pre{height:240px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#0
     <p>Next steps:</p>
     <ol>
       <li>In the control panel that opens, add your own voice: a clean recording of one speaker. 3 to 10 seconds works best; up to 20 seconds is accepted. The sample voices you ticked are already there. (Soundbites only: add sound clips under "Soundbites (beta)" instead.)</li>
-      <li>In the VoiceStudio+SimpleVoice OBS Connector extension (0.2.0 or newer) open Settings, section 2, choose <i>SimpleVoice OBS</i> (or click <i>Detect</i>) and click <i>Load voices</i> in section 3.</li>
+      <li>In the VoiceStudio+SimpleVoice OBS Connector extension (0.3.2 or newer) open Settings, paste the pairing code from the control panel (section Pairing) and click <i>Connect</i>. It selects SimpleVoice OBS and loads the voices and soundbites.</li>
       <li>Keep your OBS Browser Source URL as it is.</li>
     </ol>
     <p><button class="main" id="open2">Open SimpleVoice OBS</button> <button id="close">Close</button></p>
@@ -123,8 +129,17 @@ async function replan() {
   t.className = "total" + (bad ? " err" : "");
   if (bad) t.textContent += " That is not enough: free some space or untick a part.";
   if (!chosen.cpu && !chosen.gpu) t.textContent += " Soundbites only: sound clips will play, but text will not be read aloud until you add an engine (run Setup again).";
+  quick();
   show("lic", chosen.gpu || (comp && JSON.parse(comp).some(c => c.installed && c.id == "gpu")));
   canGo(); rows();
+}
+// Which quick choice matches what is ticked: it turns green (framed, underlined); the others dark red.
+function quick() {
+  // Without a usable graphics card EVERYTHING cannot be chosen: it is grayed out, never marked, and the processor engine is the most there is.
+  $("pAll").classList.toggle("off", !usable());
+  $("pAll").classList.toggle("sel", usable() && chosen.cpu && chosen.gpu && chosen.asr);
+  $("pCpu").classList.toggle("sel", chosen.cpu && !chosen.gpu && !chosen.asr);
+  $("pSb").classList.toggle("sel", !chosen.cpu && !chosen.gpu && !chosen.asr);
 }
 let built = "";
 function rows() {
@@ -149,7 +164,9 @@ function rows() {
     let mb = c.diskMB, extra = "";
     if (c.id == "asr" && !chosen.gpu && !libs.installed) extra = " + " + gb(libs.diskMB) + " PyTorch";
     if (c.id == "gpu" && libs.installed) mb -= libs.diskMB;
-    $("c_" + c.id).checked = c.required || (!!chosen[c.id] && (usable() || (c.id != "gpu" && c.id != "asr")));
+    const on = c.required || (!!chosen[c.id] && (usable() || (c.id != "gpu" && c.id != "asr")));
+    $("c_" + c.id).checked = on;
+    $("c_" + c.id).closest(".row").className = "row " + (on || c.installed ? "on" : "off");
     $("s_" + c.id).innerHTML = c.installed ? '<span class="tag">installed</span>' : "";
     if (!c.installed) $("s_" + c.id).textContent = !usable() && (c.id == "gpu" || c.id == "asr") ? "not available" : "about " + gb(mb) + extra;
   }
@@ -184,7 +201,7 @@ function voices(list) {
   for (const v of voiceList) { const cb = $("v_" + v.name); cb.checked = on && !!vchosen[v.name]; cb.disabled = !on; }
   $("vnote").textContent = on ? "Unticking a voice that setup made earlier removes it, unless you changed or renamed it." : "Needs the processor engine: tick it above to choose sample voices.";
 }
-$("pAll").onclick = e => { e.preventDefault(); const u = usable(); Object.assign(chosen, {cpu: true, gpu: u, asr: u}); replan(); };
+$("pAll").onclick = e => { e.preventDefault(); if (!usable()) return; Object.assign(chosen, {cpu: true, gpu: true, asr: true}); replan(); };
 $("pCpu").onclick = e => { e.preventDefault(); Object.assign(chosen, {cpu: true, gpu: false, asr: false}); replan(); };
 $("pSb").onclick = e => { e.preventDefault(); Object.assign(chosen, {cpu: false, gpu: false, asr: false}); replan(); };
 async function start() {

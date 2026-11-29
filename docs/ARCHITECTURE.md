@@ -3,8 +3,8 @@
 SimpleVoice OBS has three parts that ship together in one installer.
 
 ```
- Chrome extension ──HTTP──►  SimpleVoice OBS Relay (Go, one exe, tray icon)  ──HTTP + token──► worker.py (Python)
- (VoiceStudio+SimpleVoice          │   control panel (panel.html)                                  ├─ OmniVoice backend (GPU, cloning)
+ Browser extension ──HTTP──►  SimpleVoice OBS Relay (Go, one exe, tray icon)  ──HTTP + token──► worker.py (Python)
+ (Chrome, Firefox)               │   control panel (panel.html)                                  ├─ OmniVoice backend (GPU, cloning)
   OBS Connector)                   │   OBS overlay (overlay.html / overlay.js)                     ├─ Kokoro backend (CPU, built-in voices)
  OBS Browser Source ──────────────►│   voices folder (WAV + TXT pairs)                             └─ Whisper (transcription)
                                    └─ ffmpeg (conversion, saving)
@@ -24,8 +24,10 @@ SimpleVoice OBS has three parts that ship together in one installer.
 |---|---|
 | `main.go` | Command line flags, settings file, start-up. `version` constant. |
 | `server.go` | The extension and OBS protocol: `/overlay.html`, `/overlay.js`, `/events` (SSE), `/send`, `/status`, `/tts` (proxy to VoiceStudio), `/info`, `/open-folder`, `/shutdown`. `protocolVersion = 2`. |
-| `soundbites.go`, `soundbites_http.go` | Soundbites: clip library (`soundbites/` in the data folder), splitting a message at `:name:`, joining speech and clips into one WAV, panel API `/api/soundbites*`, public list `/v1/soundbites`. |
+| `soundbites.go`, `soundbites_http.go` | Soundbites: clip library (`soundbites/` in the data folder), splitting a message at `:name:`, joining speech and clips into one WAV, panel API `/api/soundbites*`, public list `/v1/soundbites`, the pairing secret (`pairing-secret.txt`) and pairing code (`SVOBS1-...`). Extension calls (`/v1/soundbites/add`, `play`, `rename`, `delete`, `pair`) need the secret as `Authorization: Bearer`. |
 | `speech.go` | VoiceStudio-compatible API (`/v1/audio/speech`, `/v1/audio/voices` (`{id, name, min_speed}`), `/v1/models`) and the panel API (`/api/...`). |
+| `voices_remote.go` | The extension adds a voice: `/v1/voices/upload`, `draft`, `draft/state`, `save`, `discard` (pairing secret needed; one recording at a time). |
+| `network.go`, `probe.go`, `gateway_*.go`, `proc_*.go` | Listening address (adapter list, `/network` page), the one firewall probe at start, restart after a port change. |
 | `engine.go` | Starts, supervises and talks to `worker.py`. States: starting, ready, error. Modes: `auto`, `gpu`, `cpu`. Automatic fallback to the processor engine when the graphics card engine fails. |
 | `voices.go` | The voices folder: a voice is `Name.wav` plus `Name.txt` (the exact words). Import checks, rename, listing. |
 | `audio.go` | ffmpeg: convert imports to mono WAV, and save formats (MP3, WAV, FLAC, AAC: mono, 24 kHz). |
@@ -46,6 +48,8 @@ site cannot send that header cross-origin. Responses use `writeJSONNoCORS` and `
 | `POST /api/voices/transcribe`, `/transcript`, `/delete`, `/rename` | Voice maintenance |
 | `POST /api/engine/mode`, `/quality`, `/options`, `/restart` | Engine settings (saved in `settings.txt`) |
 | `POST /api/convert?format=mp3\|flac\|aac` | Convert a generated WAV for saving |
+| `GET /api/soundbites`, `/api/soundbites/play`; `POST /api/soundbites/add`, `/delete`, `/rename` | Soundbites in the panel |
+| `GET /api/pair`, `POST /api/pair/new` | The pairing secret and code; a new secret replaces both |
 | `POST /api/open-voices` | Open the voices folder |
 | `GET /network`, `GET /api/network`, `POST /api/network/host` | Listening address: page, adapter list, save (this computer only; the POST needs the header `X-Relay-Open: 1`). Code in `relay/network.go` |
 
@@ -88,13 +92,14 @@ A native Windows wizard was planned and is parked; the browser version is the pr
 | `components.go` | Component list with size estimates, hardware detection and the graphics card guide |
 | `inventory.go` | `inventory.json` and the sample voice selection |
 | `app.go` | Program files, shortcuts, Windows Apps list and autostart entries, names |
+| `platform.go`, `macapp.go` | Mac and Linux: pinned Python, archive unpacking, launcher app, menu and autostart entries |
 | `proxy.go` | Loopback proxy so pip and the model downloader work behind restrictive networks |
 | `ui.html` | The setup page |
 | `disk_*.go`, `sysproc_*.go` | Free space and hidden windows |
 
 Install steps (only those selected): check GPU, install program, Python 3.11.9 (embeddable), PyTorch 2.8.0+cu128, OmniVoice 0.2.1, ffmpeg
 (imageio-ffmpeg), processor engine (kokoro-onnx), check PyTorch, download models (OmniVoice, Kokoro files, Whisper large-v3-turbo), make sample voices, shortcuts.
-Install folder `%LOCALAPPDATA%\SimpleVoice-OBS`; the relay's data folder is `%LOCALAPPDATA%\SimpleVoiceOBS` (log, engine script).
+Install folder (Windows) `%LOCALAPPDATA%\SimpleVoice-OBS`; the relay's data folder is `%LOCALAPPDATA%\SimpleVoiceOBS` (log, engine script, soundbites, pairing secret). Mac and Linux: see the README.
 
 ### Graphics card rule
 `detectGPU` asks `nvidia-smi` for name, memory and `compute_cap`. The bundled PyTorch supports compute capability **7.0 and newer**

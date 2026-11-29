@@ -1,3 +1,6 @@
+// Copyright (C) 2026 eikira.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 //go:build windows
 
 package main
@@ -427,7 +430,7 @@ func runUI(r *relay, cfg config) {
 			messageBox("Could not save the new port: "+err.Error(), 0x10)
 			return false
 		}
-		messageBox("Port changed to "+v+". The relay restarts now.\n\nThen:\n1. In the extension settings, set \"Relay address\" to http://"+dialHost(cfg)+":"+v+" and Save.\n2. In OBS, replace the Browser Source URL with the new one (Copy in the extension settings).", 0x40)
+		messageBox("Port changed to "+v+". The relay restarts now.\n\nThen:\n1. In the extension settings, paste the new pairing code (shown in the control panel) and click Connect.\n2. In OBS, replace the Browser Source URL with the new one (Copy in the extension settings).", 0x40)
 		if exe, err := os.Executable(); err == nil {
 			exec.Command(exe, "--restarted").Start()
 		}

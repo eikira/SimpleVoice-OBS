@@ -1,5 +1,6 @@
 // Copyright (C) 2026 eikira.
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 package main
 
 import (
@@ -48,8 +49,7 @@ func sniffAudio(b []byte) bool {
 
 var errNoFFmpeg = errors.New("ffmpeg was not found. Run Setup again to install it.")
 
-// toWAV converts a recording to mono 24 kHz 16-bit WAV. Only the first 21 seconds are read: that is enough to see that a recording is over the limit.
-// toWAV converts a recording to mono 24 kHz WAV. Converting stops at limit seconds, so a recording
+// toWAV converts a recording to mono 24 kHz 16-bit WAV. Converting stops at limit seconds, so a recording
 // that is over the allowed length is noticed without converting all of it.
 func toWAV(ctx context.Context, ffmpeg, in, out string, limit int) error {
 	if ffmpeg == "" {
