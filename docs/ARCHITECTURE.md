@@ -23,7 +23,7 @@ SimpleVoice OBS has three parts that ship together in one installer.
 | File | Purpose |
 |---|---|
 | `main.go` | Command line flags, settings file, start-up. `version` constant. |
-| `server.go` | The extension and OBS protocol: `/overlay.html`, `/overlay.js`, `/events` (SSE), `/send`, `/status`, `/tts` (proxy to VoiceStudio), `/info`, `/open-folder`, `/shutdown`. `protocolVersion = 2`. |
+| `server.go` | The extension and OBS protocol: `/overlay.html`, `/overlay.js`, `/events` (SSE), `/send`, `/status`, `/info`, `/open-folder`, `/shutdown`. `protocolVersion = 2`. |
 | `soundbites.go`, `soundbites_http.go` | Soundbites: clip library (`soundbites/` in the data folder), splitting a message at `:name:`, joining speech and clips into one WAV, panel API `/api/soundbites*`, public list `/v1/soundbites`, the pairing secret (`pairing-secret.txt`) and pairing code (`SVOBS1-...`). Extension calls (`/v1/soundbites/add`, `play`, `rename`, `delete`, `pair`) need the secret as `Authorization: Bearer`. |
 | `speech.go` | VoiceStudio-compatible API (`/v1/audio/speech`, `/v1/audio/voices` (`{id, name, min_speed}`), `/v1/models`) and the panel API (`/api/...`). |
 | `voices_remote.go` | The extension adds a voice: `/v1/voices/upload`, `draft`, `draft/state`, `save`, `discard` (pairing secret needed; one recording at a time). |

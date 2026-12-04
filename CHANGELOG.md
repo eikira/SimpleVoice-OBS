@@ -3,6 +3,40 @@
 Version numbers: the first production release is 1.0.0. Updates go up by 0.0.1 (1.0.1, 1.0.2, ... 1.0.9), then 1.1.0.
 Each entry says what changed and what is **not verified**.
 
+## 1.1.0
+Needs the VoiceStudio+SimpleVoice OBS Connector extension 0.3.5 or newer. The test builds 1.0.5 to 1.0.13 were never released; 1.1.0 contains all of them.
+
+- **Mandatory pairing (protocol 3).** The relay makes, shows and resets the secret (control panel, section Pairing); the extension can never pull or reset it. Everything the extension asks needs `Authorization: Bearer <secret>`; `/info` stays open and now reports `kind: "simplevoice"`; the OBS page needs only its ID.
+- **This relay serves SimpleVoice OBS only.** The `/tts` proxy and the overlay `endpoint` are removed. Port 8787 is shared with the VoiceStudio relay, so one runs at a time; a clear message appears in both directions.
+- **One installer for every PC** (no Arc variant). NVIDIA is allowed with "RTX" in its name or compute capability 8.0 or higher, with no memory minimum. Intel is allowed by PCI device number only: 0x56A0 to 0x56A2, 0x5690 to 0x5692, 0xE202 to 0xE223. Any other card gets a short message and the processor engine is installed.
+- **Intel downloads go through Setup's local proxy** (one firewall entry). The Windows CUDA `pipDownload` fallback remains.
+- Setup text for the graphics card box is new (NVIDIA RTX or Ampere+ data-centre, Intel Arc A770/A750/A580/B-series).
+- **Tested:** `./test.sh` (relay and Setup unit tests, a fake PyTorch host for the Intel path, 8 mutation checks of the card policy), cross-vet for Windows, Linux, macOS arm64, and a real Chrome with the real extension against this relay. **Not verified:** real graphics cards of any make; the Intel download and install on real hardware (the sandbox cannot reach download.pytorch.org); Windows behaviour and tray entries; the Intel disk and download size estimates; on a PC with two graphics devices the worker still picks `cuda:0` first (not policy-aware); the Intel device-number list is from kernel lists and the owner's findings, and 0x56BE/0x56BF (the workstation version of the large chip) are excluded per the owner's list; macOS is mostly untested.
+
+## 1.0.13 (test build, not released)
+
+**The Intel Arc test variant now also exists for Windows** (`VARIANT=arc ./build.sh` gives `dist/SimpleVoice-OBS-Setup-arc-test.exe`). On Windows it finds the card through Windows' own list of graphics adapters (name containing "Intel" and "Arc", or an Intel device number of the Arc series) and installs PyTorch 2.8.0 for Intel GPUs with pip from `download.pytorch.org/whl/xpu`. Everything else is as in 1.0.12. **Not verified:** all of it on a real Arc card and on a real Windows PC; that the Windows Intel-GPU wheels of this version exist for Python 3.11 and install cleanly (the sandbox cannot reach the PyTorch site); the PowerShell adapter query; and whether OmniVoice runs correctly and fast enough on `xpu`.
+
+## 1.0.12 (test build, not released)
+
+**New: Intel Arc test variant of the Linux Setup** (`SimpleVoice-OBS-Setup-linux-amd64-arc-test`, built with `VARIANT=arc ./build-linux.sh`). A normal build is unchanged. The variant looks for an Intel Arc card (`lspci`, then the card's device number) instead of an NVIDIA card, installs PyTorch 2.8.0 for Intel GPUs (`+xpu`, from `download.pytorch.org/whl/xpu`, with its Intel libraries from PyPI), and checks `torch.xpu.is_available()`. The worker (`worker.py`) now also uses an Intel GPU (`xpu:0`) when PyTorch has one; OmniVoice itself already knows the `xpu` device. Transcription runs on the processor in this variant. Linux only in this version (Windows follows in 1.0.13).
+
+- **Not verified:** everything on a real Intel Arc card. Not tried: whether the PyTorch Intel wheels of that version exist for this Python and install cleanly (the sandbox cannot reach `download.pytorch.org`), whether OmniVoice produces correct audio and a usable speed on `xpu`, and the card detection (device numbers are from memory; `lspci` is tried first). The Intel graphics compute driver (level-zero and the compute runtime) must already be on the computer; Setup does not install it.
+- Message text "No NVIDIA graphics card was found" in the engine fallback is now "No supported graphics card was found".
+- Tests: `setup/arc_test.go`.
+
+## 1.0.11 (test build, not released)
+
+Works with extension 0.3.2 beta 10. A message with speech and soundbites now logs how long the speech took and how long joining and resampling took ("speech X s, joining and resampling Y s, resampled"), and the answer carries the time the speech was done (`X-Relay-Speech`) for the extension's "Debug timing". Nothing else changed. **Not verified:** whether resampling is what makes a voice line with an emote slower; this build only measures it.
+
+## 1.0.10 (test build, not released)
+
+Works with extension 0.3.2 beta 8 (its "Debug timing"). Everything else is as in 1.0.9.
+
+- **New: timing records for the extension's "Debug timing".** Only for messages that carry a `dbg` part (the extension adds it when the debug switch is on); other messages are not touched. The relay adds the time it received the message and the time it passed it on, and stamps the audio answer (`X-Relay-Recv`, `X-Relay-Done`). The OBS page adds its steps (event received, started, audio asked, answer, downloaded, `play()`, sound really started, ended) and posts the record to `/dbg`. The extension reads `GET /dbg?id=` and `POST /dbg/clear`. Records live in memory only (200 per OBS id), hold no chat text and are gone when the relay stops.
+- Tests: `timing_test.go`.
+- **Not verified:** a real stream, a real Windows PC and OBS's own browser (the page was only run in Chrome); the times assume OBS and the browser run on one computer. The cause of the slow soundbites is not known yet; this build only measures it.
+
 ## 1.0.9 (test build, not released)
 
 Works with extension 0.3.2 (beta 7 or newer). Everything since 1.0.4 is in this entry.

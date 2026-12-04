@@ -1,11 +1,11 @@
 /*
  * OBS overlay: receives speech commands from the local relay and plays them
- * one at a time. Audio is requested from the speech address in each message (this relay's own engine).
+ * one at a time. Audio is requested from this relay's own speech engine. This page has only the ID:
+ * no secret is needed or sent here.
  *
  * URL parameters:
  *   id        (required) your unique ID from the extension settings
  *   relay     relay base URL (default: the address this page was loaded from)
- *   endpoint  override the speech address, e.g. http://192.168.1.20:8787
  *   volume    0 to 1 (default 1)
  *   maxqueue  drop new items when this many are waiting (default 30)
  *             (chat lines have their own limit, set in the extension: the oldest waiting line goes first)
@@ -19,7 +19,6 @@
   var id = q.get('id') || '';
   var relay = (q.get('relay') || location.origin).replace(/\/+$/, '');
   var debug = q.has('debug');
-  var endpointOverride = (q.get('endpoint') || '').replace(/\/+$/, '');
   var volume = num(q.get('volume'), 0, 1, 1);
   var maxQueue = Math.max(1, Math.floor(num(q.get('maxqueue'), 1, 500, 30)));
   var timeoutMs = Math.max(5, num(q.get('timeout'), 5, 600, 60)) * 1000;
@@ -38,7 +37,6 @@
   var played = 0;
   var errors = 0;
   var es = null;
-  var useProxy = false; // set once a direct request to VoiceStudio fails but the relay can reach it
 
   function num(value, min, max, fallback) {
     var n = parseFloat(value);
@@ -64,17 +62,26 @@
     while (el.log.children.length > 40) el.log.removeChild(el.log.lastChild);
   }
 
-  function speechUrl(item) {
-    if (!endpointOverride) return item.endpoint;
-    return /\/speech$/.test(endpointOverride) ? endpointOverride : endpointOverride + '/v1/audio/speech';
+  // "Debug timing" (test build): when a message carries "dbg", the page notes the time of each step and
+  // posts the record to the relay when the message is done. Messages without "dbg" cost nothing.
+  function mark(rec, key) { if (rec && rec.t && rec.t[key] === undefined) rec.t[key] = Date.now(); }
+  function postRecord(item) {
+    var rec = item && item.dbg;
+    if (!rec || !rec.t) return;
+    try {
+      fetch(relay + '/dbg?id=' + encodeURIComponent(id), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec)
+      }).catch(function () { /* the record is only for testing */ });
+    } catch (e) { /* ignore */ }
   }
 
-  function play(audio) {
+  function play(audio, rec) {
     return new Promise(function (resolve, reject) {
       var timer = null;
       function finish(err) {
         clearTimeout(timer);
         audio.removeEventListener('ended', onEnded);
+        audio.removeEventListener('playing', onPlaying);
         audio.removeEventListener('error', onError);
         audio.removeEventListener('loadedmetadata', onMeta);
         if (err) reject(err); else resolve();
@@ -91,58 +98,33 @@
       function onMeta() {
         if (isFinite(audio.duration)) arm(audio.duration * 1000 + 15000);
       }
+      function onPlaying() { mark(rec, 'os'); }
+      audio.addEventListener('playing', onPlaying);
       audio.addEventListener('ended', onEnded);
       audio.addEventListener('error', onError);
       audio.addEventListener('loadedmetadata', onMeta);
       arm(timeoutMs);
+      mark(rec, 'op');
       var p = audio.play();
       if (p && p.catch) p.catch(function (e) { finish(e); });
     });
   }
 
-  // Ask VoiceStudio directly. If the browser blocks or fails that request, ask the relay to do it.
-  function requestSpeech(target, body, signal) {
-    function viaRelay() {
-      return fetch(relay + '/tts?id=' + encodeURIComponent(id), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ endpoint: target, body: body }),
-        signal: signal
-      });
-    }
-    if (useProxy) return viaRelay();
-    function fallback(reason) {
-      return viaRelay().then(function (res) {
-        if (res.ok) {
-          useProxy = true;
-          log('Direct request to VoiceStudio was refused; now going through the relay');
-        }
-        return res;
-      }, function () {
-        throw new Error('Could not reach VoiceStudio or the relay (' + reason + ')');
-      });
-    }
-    return fetch(target, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: signal
-    }).then(function (res) {
-      // 403: VoiceStudio refuses requests that come from a web page. The relay's request is accepted.
-      return res.status === 403 ? fallback('HTTP 403') : res;
-    }, function (err) {
-      if (err && err.name === 'AbortError') throw err;
-      return fallback(err && err.message ? err.message : 'network error');
-    });
-  }
-
-  // Asks VoiceStudio for one clip and returns its audio. Rejects with a readable message.
-  function fetchClip(item, text, voice, model, speed) {
+  // Asks the relay's engine for one clip and returns its audio. Rejects with a readable message.
+  function fetchClip(text, voice, model, rec) {
     var ctrl = new AbortController();
     var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
-    var body = { model: model, input: text, voice: voice, response_format: item.format };
-    if (typeof speed === 'number') body.speed = speed;
-    return requestSpeech(speechUrl(item), body, ctrl.signal).then(function (res) {
+    var body = { model: model, input: text, voice: voice, response_format: 'wav' };
+    mark(rec, 'oa');
+    return fetch(relay + '/v1/audio/speech', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal
+    }).then(function (res) {
+      mark(rec, 'oh');
+      var rr = parseInt(res.headers.get('X-Relay-Recv'), 10), rd = parseInt(res.headers.get('X-Relay-Done'), 10);
+      if (rec && rec.t && rr > 0) rec.t.sr = rr;
+      if (rec && rec.t && rd > 0) rec.t.sd = rd;
+      var sp = parseInt(res.headers.get('X-Relay-Speech'), 10);
+      if (rec && rec.t && sp > 0) rec.t.sp = sp;
       if (!res.ok) {
         return res.text().then(function (t) {
           var msg = t.slice(0, 160);
@@ -150,24 +132,25 @@
           try {
             var j = JSON.parse(t);
             if (j && j.ok === false && j.error) { msg = j.error; relayError = true; }
-          } catch (e) { /* plain text from VoiceStudio */ }
-          throw new Error(relayError ? msg : 'VoiceStudio HTTP ' + res.status + ' ' + msg);
+          } catch (e) { /* plain text */ }
+          throw new Error(relayError ? msg : 'SimpleVoice HTTP ' + res.status + ' ' + msg);
         });
       }
       return res.blob();
     }).then(function (blob) {
       clearTimeout(timer);
-      if (!blob.size) throw new Error('VoiceStudio returned empty audio');
+      mark(rec, 'od');
+      if (!blob.size) throw new Error('The engine returned empty audio');
       return blob;
     }, function (err) {
       clearTimeout(timer);
-      if (err && err.name === 'AbortError') throw new Error('VoiceStudio did not answer in time');
+      if (err && err.name === 'AbortError') throw new Error('The engine did not answer in time');
       throw err;
     });
   }
 
   // Plays a list of audio blobs one after the other.
-  function playAll(blobs) {
+  function playAll(blobs, rec) {
     var urls = [];
     var audios = blobs.map(function (blob) {
       var url = URL.createObjectURL(blob);
@@ -181,7 +164,7 @@
     function cleanup() { urls.forEach(function (u) { URL.revokeObjectURL(u); }); }
     var chain = Promise.resolve();
     audios.forEach(function (a) {
-      chain = chain.then(function () { return play(a).then(function () { a.removeAttribute('src'); }); });
+      chain = chain.then(function () { return play(a, rec).then(function () { a.removeAttribute('src'); }); });
     });
     return chain.then(cleanup, function (err) { cleanup(); throw err; });
   }
@@ -190,16 +173,17 @@
   // same time and playing only starts when both have arrived, so there is no pause in the middle.
   // If only the intro fails, the message is still read.
   function speak(item) {
-    var msgP = fetchClip(item, item.text, item.voice, item.model, item.speed);
-    if (!item.intro) return msgP.then(function (blob) { return playAll([blob]); });
+    var rec = item.dbg || null;
+    var msgP = fetchClip(item.text, item.voice, item.model, rec);
+    if (!item.intro) return msgP.then(function (blob) { return playAll([blob], rec); });
     var it = item.intro;
-    var introP = fetchClip(item, it.text, it.voice, it.model || item.model, typeof it.speed === 'number' ? it.speed : item.speed)
+    var introP = fetchClip(it.text, it.voice, it.model || item.model)
       .catch(function (err) {
         log('Intro failed, reading the message only: ' + (err && err.message ? err.message : err), true);
         return null;
       });
     return Promise.all([introP, msgP]).then(function (blobs) {
-      return playAll(blobs[0] ? [blobs[0], blobs[1]] : [blobs[1]]);
+      return playAll(blobs[0] ? [blobs[0], blobs[1]] : [blobs[1]], rec);
     });
   }
 
@@ -208,10 +192,13 @@
     if (!queue.length) { updateStats(); return; }
     busy = true;
     var item = queue.shift();
+    mark(item.dbg, 'oq');
     updateStats();
     log((item.kind === 'chat' ? 'Reading chat line' : 'Speaking !' + (item.command || '?')) + ' (' + item.voice + (item.intro ? ' + intro ' + item.intro.voice : '') + ') from ' + (item.user || 'viewer'));
     speak(item).then(function () {
       played++;
+      mark(item.dbg, 'oz');
+      postRecord(item);
     }, function (err) {
       if (err && err.name === 'NotAllowedError') {
         // Browser blocked autoplay (normal Chrome tab; OBS does not do this).
@@ -222,6 +209,9 @@
         return;
       }
       errors++;
+      mark(item.dbg, 'oz');
+      if (item.dbg) item.dbg.t.er = 1;
+      postRecord(item);
       log('ERROR: ' + (err && err.message ? err.message : err), true);
     }).then(function () {
       busy = false;
@@ -237,7 +227,7 @@
   });
 
   function enqueue(item) {
-    if (!item || typeof item.text !== 'string' || typeof item.voice !== 'string' || typeof item.endpoint !== 'string') return;
+    if (!item || typeof item.text !== 'string' || typeof item.voice !== 'string') return;
     if (item.kind === 'chat' && item.maxQueue > 0) {
       // Chat lines pile up fast: keep only the newest few waiting. Commands are never dropped this way.
       var waiting = queue.filter(function (x) { return x.kind === 'chat'; }).length;
@@ -253,6 +243,7 @@
       log('Queue full, dropped a message', true);
       return;
     }
+    mark(item.dbg, 'oe');
     queue.push(item);
     updateStats();
     pump();

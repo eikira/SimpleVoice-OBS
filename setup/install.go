@@ -22,7 +22,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -38,6 +37,9 @@ const (
 	pipSHA    = "f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13"
 
 	modelRepo       = "k2-fsa/OmniVoice"
+	mlxRepo         = "mlx-community/OmniVoice-bf16" // the same model for Apple MLX
+	mlxDiskMB       = 3400                           // estimates, not measured: packages about 1 GB, model about 2.5 GB
+	mlxLoadMB       = 2900
 	asrRepo         = "openai/whisper-large-v3-turbo" // writes the transcript of a new voice
 	omniPkg         = "omnivoice==0.2.1"
 	ffmpegPkg       = "imageio-ffmpeg==0.8.1" // ships ffmpeg.exe; turns mp3, flac, aac... into WAV
@@ -47,7 +49,6 @@ const (
 	kokoroModelSHA  = "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"
 	kokoroVoices    = "voices-v1.0.bin"
 	kokoroVoicesSHA = "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
-	minVRAMMiB      = 6000
 	retryCount      = 20
 	retryWait       = 10 * time.Second
 	pipBoot         = `import sys; sys.path.insert(0, sys.argv[1]); from pip._internal.cli.main import main; sys.exit(main(["install", "--no-index", "--ignore-installed", "--no-warn-script-location", sys.argv[1]]))`
@@ -77,7 +78,7 @@ try:
     print("Windows long paths enabled:", winreg.QueryValueEx(k, "LongPathsEnabled")[0])
 except Exception as e:
     print("Windows long paths setting unknown:", e)`
-	modelScript    = `import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1], local_dir=sys.argv[2], allow_patterns=sys.argv[3:] or None)`
+	modelScript    = `import sys; from huggingface_hub import snapshot_download; import os; snapshot_download(sys.argv[1], local_dir=sys.argv[2], allow_patterns=sys.argv[3:] or None, revision=os.environ.get("SV_HF_REVISION") or None)`
 	torchScript    = `import torch; ok = torch.cuda.is_available(); print("torch", torch.__version__, "- NVIDIA GPU available:", ok); ok or print("No NVIDIA GPU is available to PyTorch. The processor engine will be used.")`
 	torchScriptMac = `import torch; ok = torch.backends.mps.is_available(); print("torch", torch.__version__, "- Apple GPU (MPS) available:", ok); ok or print("The Apple GPU is not available to PyTorch. The processor engine will be used.")`
 )
@@ -118,6 +119,9 @@ type installer struct {
 	kokoroSHA                            map[string]string
 	torchHosts                           []string
 	hf                                   string
+	revs                                 map[string]string // model repository -> pinned revision ("" = latest), see resources.go
+	resourcesURL                         string            // where resources.json is read from at the start of an installation ("" = not)
+	resourcesHosts                       []string          // the hosts that address may have
 }
 
 func newInstaller(dir string, logf func(string)) *installer {
@@ -155,6 +159,7 @@ func newInstaller(dir string, logf func(string)) *installer {
 		kokoroSHA:  map[string]string{kokoroModel: kokoroModelSHA, kokoroVoices: kokoroVoicesSHA},
 		torchHosts: []string{"https://download.pytorch.org", "https://download-r2.pytorch.org"},
 		hf:         "https://huggingface.co",
+		revs:       builtinRevisions(), resourcesHosts: []string{"raw.githubusercontent.com"},
 	}
 }
 
@@ -166,6 +171,12 @@ type need struct {
 	Hosts   []string `json:"hosts"`
 	Also    []string `json:"also,omitempty"` // may be used too, not checked
 	python  bool     // checked with python.exe instead of setup.exe
+}
+
+func (i *installer) resourcesNeed() need {
+	n := i.setupNeed()
+	n.Purpose, n.Hosts = "reads the list of model versions (resources.json)", []string{"raw.githubusercontent.com"}
+	return n
 }
 
 func (i *installer) setupNeed() need {
@@ -223,7 +234,7 @@ func (i *installer) needs() []need {
 		n.Purpose = "downloads everything (Python, packages, models)"
 		seen := map[string]bool{}
 		n.Hosts = nil
-		for _, x := range []need{i.setupNeed(), i.pipNeed(), i.torchNeed(), i.modelNeed(), i.kokoroNeed()} {
+		for _, x := range []need{i.setupNeed(), i.pipNeed(), i.torchNeed(), i.modelNeed(), i.kokoroNeed(), i.resourcesNeed()} {
 			for _, h := range x.Hosts {
 				if !seen[h] {
 					seen[h] = true
@@ -234,7 +245,7 @@ func (i *installer) needs() []need {
 		}
 		return []need{n}
 	}
-	return []need{i.setupNeed(), i.torchNeed(), i.viaPython(i.torchNeed()), i.pipNeed(), i.modelNeed(), i.viaPython(i.modelNeed()), i.kokoroNeed()}
+	return []need{i.setupNeed(), i.torchNeed(), i.viaPython(i.torchNeed()), i.pipNeed(), i.modelNeed(), i.viaPython(i.modelNeed()), i.kokoroNeed(), i.resourcesNeed()}
 }
 
 func (i *installer) runtimeDir() string { return filepath.Join(i.dir, "runtime", "python") }
@@ -320,7 +331,7 @@ func (i *installer) baseEnv() []string {
 
 // owned lists the folders setup creates. Voices are the user's own files.
 func (i *installer) owned(withVoices bool) []string {
-	d := []string{filepath.Join(i.dir, "runtime"), filepath.Join(i.dir, "models"), i.cacheDir(), i.tmpDir()}
+	d := []string{filepath.Join(i.dir, "runtime"), filepath.Join(i.dir, "models"), i.extraDir(), i.cacheDir(), i.tmpDir()}
 	if withVoices {
 		d = append(d, i.voicesDir())
 	}
@@ -422,6 +433,7 @@ func (i *installer) run(ctx context.Context) error {
 
 func (i *installer) install(ctx context.Context) error {
 	sel := i.selected()
+	i.loadResources(ctx) // the model versions to download (resources.go): only now that Install was pressed
 	type step struct {
 		name string
 		fn   func(context.Context) error
@@ -432,7 +444,7 @@ func (i *installer) install(ctx context.Context) error {
 			steps = append(steps, step{name, fn})
 		}
 	}
-	add(sel.GPU, pickStr(isMac, "Checking the Apple GPU", "Checking the NVIDIA GPU"), i.checkGPU)
+	add(sel.GPU, pickStr(isMac, "Checking the Apple GPU", "Checking the graphics card"), i.checkGPU)
 	add(true, "Installing SimpleVoice OBS Relay", i.installProgram)
 	add(true, "Installing Python", i.installPython)
 	add(sel.needLibs(), "Installing PyTorch (large download)", i.installTorch)
@@ -441,6 +453,8 @@ func (i *installer) install(ctx context.Context) error {
 	add(sel.CPU, pickStr(isMac, "Installing the processor engine", "Installing the processor engine (works without an NVIDIA card)"), i.installKokoro)
 	add(sel.needLibs(), "Checking PyTorch", i.checkTorch)
 	add(sel.GPU, "Downloading the OmniVoice model (large download)", i.downloadModel)
+	add(sel.MLX && isMac, "Installing the MLX engine (large download)", i.installMLX)
+	add(sel.MLX && isMac, "Downloading the MLX voice model (large download)", i.downloadMLX)
 	add(sel.CPU, "Downloading the processor engine voices", i.downloadKokoro)
 	add(sel.ASR, "Downloading the transcription model (Whisper)", i.downloadASR)
 	add(i.processorAvailable(), "Creating the sample voices", i.makeStarters)
@@ -571,20 +585,16 @@ func (i *installer) checkGPU(ctx context.Context) error {
 		i.logf("Apple Silicon found. The cloning engine will use the Apple GPU (Metal, \"MPS\") through PyTorch.")
 		return nil
 	}
-	var lines []string
-	err := i.exec(ctx, i.env(), func(l string) { lines = append(lines, l) },
-		"nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits")
-	if err != nil || len(lines) == 0 {
-		i.logf("No NVIDIA GPU or driver found. That is fine: the processor engine (built-in voices, no cloning) will be used.")
-		return nil
-	}
-	for _, l := range lines {
-		i.logf("GPU: " + l + " MiB")
-		if k := strings.LastIndex(l, ","); k >= 0 {
-			if mib, err := strconv.Atoi(strings.TrimSpace(l[k+1:])); err == nil && mib < minVRAMMiB {
-				i.logf("Warning: this GPU has less than 6 GB of video memory. The graphics card engine may not run on it; the processor engine will be used if it does not.")
-			}
-		}
+	h := currentGPU()
+	switch {
+	case h.Usable && h.Kind == kindIntel:
+		i.logf("Intel Arc card found: " + h.Name + ". The graphics card engine will use it through PyTorch for Intel GPUs.")
+	case h.Usable:
+		i.logf("GPU: " + h.Info)
+	case h.GPU:
+		i.logf(h.Refusal)
+	default:
+		i.logf("No supported graphics card was found. That is fine: the processor engine (built-in voices, no cloning) will be used.")
 	}
 	return nil
 }
@@ -701,6 +711,9 @@ func (i *installer) explainSilentFailure(ctx context.Context, full []string) {
 }
 
 func (i *installer) installTorch(ctx context.Context) error {
+	if gpuKind() == kindIntel {
+		return i.installTorchIntel(ctx)
+	}
 	if isUnix {
 		if i.pkgDone("torch", "2.8.0") && i.pkgDone("torchaudio", "2.8.0") {
 			i.logf("PyTorch is already installed.")
@@ -729,6 +742,105 @@ func (i *installer) installTorch(ctx context.Context) error {
 		}
 	}
 	if err := i.pip(ctx, "PyTorch install", paths...); err != nil {
+		return err
+	}
+	for _, p := range paths {
+		os.Remove(p)
+	}
+	return nil
+}
+
+// intelWheelWanted picks the wheel of a PyTorch-for-Intel package (pkg and version as the file name has them)
+// for the pinned Python 3.11 on this OS from the file list: Windows win_amd64, Linux x86_64.
+func intelWheelWanted(pkg, ver string) func(string) bool {
+	return func(name string) bool {
+		if !strings.HasPrefix(name, pkg+"-"+ver+"-") || !strings.HasSuffix(name, ".whl") || !strings.Contains(name, "-cp311-cp311-") {
+			return false
+		}
+		return pickBool(isWindows, strings.HasSuffix(name, "win_amd64.whl"), strings.HasSuffix(name, "x86_64.whl"))
+	}
+}
+
+func pickBool(cond, a, b bool) bool {
+	if cond {
+		return a
+	}
+	return b
+}
+
+var tritonReqRe = regexp.MustCompile(`(?m)^Requires-Dist:\s*pytorch-triton-xpu\s*==\s*([0-9][0-9A-Za-z.+!_-]*)`)
+
+// wheelRequiresTriton reads which pytorch-triton-xpu version a torch wheel asks for ("" if none is named).
+func wheelRequiresTriton(wheel string) string {
+	zr, err := zip.OpenReader(wheel)
+	if err != nil {
+		return ""
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		if strings.HasSuffix(f.Name, ".dist-info/METADATA") && strings.Count(f.Name, "/") == 1 {
+			rc, err := f.Open()
+			if err != nil {
+				return ""
+			}
+			b, _ := io.ReadAll(io.LimitReader(rc, 4<<20))
+			rc.Close()
+			if m := tritonReqRe.FindSubmatch(b); m != nil {
+				return string(m[1])
+			}
+		}
+	}
+	return ""
+}
+
+// installTorchIntel: setup.exe itself downloads the wheels of PyTorch for Intel GPUs (torch, torchaudio and the
+// triton package they ask for) from the PyTorch site, finds the exact file and its checksum in the file list,
+// and gives pip the local files. The packages from PyPI (the Intel runtime libraries and the rest) come through
+// setup's local proxy like all other packages. python.exe never connects to the internet itself.
+func (i *installer) installTorchIntel(ctx context.Context) error {
+	if i.pkgDone("torch", intelTorchVersion) && i.pkgDone("torchaudio", intelTorchVersion) {
+		i.logf("PyTorch for Intel GPUs is already installed.")
+		return nil
+	}
+	if i.proxy == nil {
+		return errors.New("Setup's local download proxy is not running, so the Intel packages cannot be downloaded safely. Close Setup and start it again")
+	}
+	find := func(pkg, ver string) (file string, err error) {
+		for _, host := range i.torchHosts {
+			_, _, name, e := i.findInIndexFunc(ctx, host+"/whl/xpu/"+strings.ReplaceAll(pkg, "_", "-")+"/", intelWheelWanted(pkg, ver))
+			if e == nil {
+				return name, nil
+			}
+			err = e
+			i.logf("File list " + host + "/whl/xpu/" + pkg + "/: " + e.Error())
+		}
+		return "", fmt.Errorf("%s %s was not found in the PyTorch file list: %w", pkg, ver, err)
+	}
+	var paths []string
+	get := func(pkg, ver string) error {
+		var file string
+		if err := i.retry(ctx, "File list of "+pkg, func() (e error) { file, e = find(pkg, ver); return }, i.torchNeed()); err != nil {
+			return err
+		}
+		dst := filepath.Join(i.tmpDir(), file)
+		paths = append(paths, dst)
+		return i.retry(ctx, "Download of "+pkg, func() error { return i.fetchWheelFrom(ctx, "xpu", file, dst) }, i.torchNeed())
+	}
+	if err := os.MkdirAll(i.tmpDir(), 0o755); err != nil {
+		return err
+	}
+	if err := get("torch", intelTorchVersion); err != nil {
+		return err
+	}
+	if err := get("torchaudio", intelTorchVersion); err != nil {
+		return err
+	}
+	if v := wheelRequiresTriton(paths[0]); v != "" {
+		if err := get("pytorch_triton_xpu", v); err != nil {
+			i.logf("The triton package was not found in the PyTorch list; pip will take it from PyPI: " + err.Error())
+		}
+	}
+	if err := i.pip(ctx, "PyTorch install (Intel GPU)", paths...); err != nil {
 		return err
 	}
 	for _, p := range paths {
@@ -773,22 +885,27 @@ func (i *installer) pipDownload(ctx context.Context, file, dst string) error {
 // fetchWheel finds a PyTorch wheel on the PyTorch sites and downloads it. It
 // reads the file list for the checksum, and also tries the direct file address.
 func (i *installer) fetchWheel(ctx context.Context, file, dst string) error {
+	return i.fetchWheelFrom(ctx, "cu128", file, dst)
+}
+
+// fetchWheelFrom is fetchWheel for one PyTorch channel (cu128 for NVIDIA, xpu for Intel).
+func (i *installer) fetchWheelFrom(ctx context.Context, channel, file, dst string) error {
 	if _, err := os.Stat(dst); err == nil {
 		return nil
 	}
-	pkg := file[:strings.Index(file, "-")]
+	pkg := strings.ReplaceAll(file[:strings.Index(file, "-")], "_", "-") // the file lists use the normalized name
 	var urls []string
 	sha := ""
 	for _, host := range i.torchHosts {
-		u, s, err := i.findInIndex(ctx, host+"/whl/cu128/"+pkg+"/", file)
+		u, s, err := i.findInIndex(ctx, host+"/whl/"+channel+"/"+pkg+"/", file)
 		if err != nil {
-			i.logf("File list " + host + "/whl/cu128/" + pkg + "/: " + err.Error())
+			i.logf("File list " + host + "/whl/" + channel + "/" + pkg + "/: " + err.Error())
 			continue
 		}
 		urls, sha = append(urls, u), s
 	}
 	for _, host := range i.torchHosts {
-		urls = append(urls, host+"/whl/cu128/"+strings.ReplaceAll(file, "+", "%2B"))
+		urls = append(urls, host+"/whl/"+channel+"/"+strings.ReplaceAll(file, "+", "%2B"))
 	}
 	var last error
 	for _, u := range urls {
@@ -805,23 +922,29 @@ var hrefRe = regexp.MustCompile(`href="([^"]*)"`)
 // findInIndex reads a PyPI-style file list page and returns the address and
 // SHA-256 (if listed) of the named file.
 func (i *installer) findInIndex(ctx context.Context, indexURL, file string) (string, string, error) {
+	u, sha, _, err := i.findInIndexFunc(ctx, indexURL, func(name string) bool { return name == file })
+	return u, sha, err
+}
+
+// findInIndexFunc is findInIndex for a file that is picked by its name (it returns the name too).
+func (i *installer) findInIndexFunc(ctx context.Context, indexURL string, want func(name string) bool) (string, string, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, indexURL, nil)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	c := *i.client
 	c.Timeout = 60 * time.Second
 	resp, err := c.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("HTTP %d", resp.StatusCode)
+		return "", "", "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	page, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	base, _ := url.Parse(indexURL)
 	for _, m := range hrefRe.FindAllStringSubmatch(string(page), -1) {
@@ -830,16 +953,16 @@ func (i *installer) findInIndex(ctx context.Context, indexURL, file string) (str
 			continue
 		}
 		u = base.ResolveReference(u)
-		if path.Base(u.Path) == file {
+		if name := path.Base(u.Path); name != "" && want(name) {
 			sha := strings.TrimPrefix(u.Fragment, "sha256=")
 			if sha == u.Fragment {
 				sha = ""
 			}
 			u.Fragment = ""
-			return u.String(), sha, nil
+			return u.String(), sha, name, nil
 		}
 	}
-	return "", "", errors.New("file not listed")
+	return "", "", "", errors.New("file not listed")
 }
 
 func (i *installer) installOmniVoice(ctx context.Context) error {
@@ -935,13 +1058,14 @@ func (i *installer) checkTorch(ctx context.Context) error {
 			i.torchInfo = l
 		}
 		i.logf(l)
-	}, i.pythonExe(), "-c", pickStr(isMac, torchScriptMac, torchScript))
+	}, i.pythonExe(), "-c", pickStr(gpuKind() == kindIntel, intelTorchScript, pickStr(isMac, torchScriptMac, torchScript)))
 }
 
 type modelFile struct {
-	Path string `json:"rfilename"`
-	Size int64  `json:"size"`
-	LFS  *struct {
+	Path   string `json:"rfilename"`
+	Size   int64  `json:"size"`
+	BlobID string `json:"blobId"` // Git object hash of a file that is not a large file
+	LFS    *struct {
 		SHA256 string `json:"sha256"`
 	} `json:"lfs"`
 }
@@ -951,6 +1075,74 @@ func (i *installer) downloadModel(ctx context.Context) error {
 		return nil
 	}
 	return i.downloadRepo(ctx, "Model download", modelRepo, i.modelDir(), nil)
+}
+
+// mlxPackages are the exact versions that ran on a Mac (mlx-audio 0.6.9 with the OmniVoice model). They go into
+// extra/mlx/site, beside the main engine, so nothing the graphics card engine uses is touched.
+var mlxPackages = []string{"mlx-audio==0.6.9", "torchaudio==2.11.1", "torch==2.15.0", "transformers==5.25.1"}
+
+const mlxLoadScript = `import sys; from mlx_audio.tts.utils import load_model; load_model(sys.argv[1]); print("MLX voice model ready")`
+
+func (i *installer) extraDir() string { return filepath.Join(i.dir, "extra") }
+func (i *installer) mlxSite() string  { return filepath.Join(i.extraDir(), "mlx", "site") }
+func (i *installer) mlxHome() string  { return filepath.Join(i.extraDir(), "hf") }
+func (i *installer) mlxPkgDone() bool {
+	_, err := os.Stat(filepath.Join(i.mlxSite(), "mlx_audio-0.6.9.dist-info"))
+	return err == nil
+}
+func (i *installer) mlxModelDone() bool {
+	m, _ := filepath.Glob(filepath.Join(i.mlxHome(), "hub", "models--mlx-community--OmniVoice-bf16", "snapshots", "*", "config.json"))
+	return len(m) > 0
+}
+func (i *installer) mlxDone() bool { return i.mlxPkgDone() && i.mlxModelDone() }
+
+func (i *installer) installMLX(ctx context.Context) error {
+	if !isMac {
+		return nil
+	}
+	if i.skip("the MLX engine packages", i.mlxPkgDone()) {
+		return nil
+	}
+	// start from an empty folder: pip leaves the records of older versions behind in a --target folder
+	if err := os.RemoveAll(i.mlxSite()); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(i.mlxSite(), 0o755); err != nil {
+		return err
+	}
+	args := append([]string{"--target", i.mlxSite()}, mlxPackages...)
+	if err := i.pip(ctx, "MLX engine install", args...); err != nil {
+		return err
+	}
+	if !i.mlxPkgDone() {
+		return errors.New("the MLX engine packages are incomplete")
+	}
+	return nil
+}
+
+// downloadMLX fetches the model the way the engine will load it later (Hugging Face cache in extra/hf, offline
+// from then on), by loading it once. That also fetches anything the model needs besides its own repo.
+func (i *installer) downloadMLX(ctx context.Context) error {
+	if !isMac {
+		return nil
+	}
+	if i.skip("the MLX voice model", i.mlxModelDone()) {
+		return nil
+	}
+	if err := os.MkdirAll(i.mlxHome(), 0o755); err != nil {
+		return err
+	}
+	err := i.retry(ctx, "MLX voice model download", func() error {
+		env := append(i.env(), "HF_HOME="+i.mlxHome(), "PYTHONPATH="+i.mlxSite())
+		return i.exec(ctx, env, i.logf, i.pythonExe(), "-c", mlxLoadScript, mlxRepo)
+	}, i.modelNeed(), i.pipNeed())
+	if err != nil {
+		return err
+	}
+	if !i.mlxModelDone() {
+		return errors.New("the MLX voice model is incomplete")
+	}
+	return nil
 }
 
 func (i *installer) downloadASR(ctx context.Context) error {
@@ -976,7 +1168,7 @@ func (i *installer) downloadRepo(ctx context.Context, what, repo, dir string, on
 		}
 		i.logf("setup.exe could not download " + repo + ": " + err.Error())
 		i.logf("Trying python.exe instead.")
-		env := append(i.env(), "HF_HUB_DISABLE_XET=1")
+		env := append(i.env(), "HF_HUB_DISABLE_XET=1", "SV_HF_REVISION="+i.revs[repo])
 		if perr := i.exec(ctx, env, i.logf, i.pythonExe(), append([]string{"-c", modelScript, repo, dir}, only...)...); perr != nil {
 			return fmt.Errorf("setup.exe: %v; python.exe: %w", err, perr)
 		}
@@ -985,7 +1177,12 @@ func (i *installer) downloadRepo(ctx context.Context, what, repo, dir string, on
 }
 
 func (i *installer) repoViaSetup(ctx context.Context, repo, dir string, only []string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, i.hf+"/api/models/"+repo+"?blobs=true", nil)
+	rev := i.revs[repo]
+	apiURL := i.hf + "/api/models/" + repo + "?blobs=true"
+	if rev != "" {
+		apiURL = i.hf + "/api/models/" + repo + "/revision/" + rev + "?blobs=true"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
 		return err
 	}
@@ -1000,10 +1197,23 @@ func (i *installer) repoViaSetup(ctx context.Context, repo, dir string, only []s
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	var body struct {
+		SHA      string      `json:"sha"`
 		Siblings []modelFile `json:"siblings"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&body); err != nil {
 		return err
+	}
+	if rev != "" && body.SHA != "" && body.SHA != rev {
+		return fmt.Errorf("Hugging Face answered with revision %s, not the pinned %s", body.SHA, rev)
+	}
+	if rev != "" {
+		i.logf(repo + ": revision " + rev + " (pinned)")
+	} else if body.SHA != "" {
+		i.logf(repo + ": revision " + body.SHA + " (latest; this is what to pin)")
+	}
+	ref := "main"
+	if rev != "" {
+		ref = rev
 	}
 	var files []modelFile
 	for _, f := range body.Siblings {
@@ -1034,9 +1244,14 @@ func (i *installer) repoViaSetup(ctx context.Context, repo, dir string, only []s
 		for k := range segs {
 			segs[k] = url.PathEscape(segs[k])
 		}
-		src := i.hf + "/" + repo + "/resolve/main/" + strings.Join(segs, "/")
+		src := i.hf + "/" + repo + "/resolve/" + ref + "/" + strings.Join(segs, "/")
 		if err := i.fetch(ctx, src, dst, sha, fmt.Sprintf("%s: file %d of %d, %s", repo, n+1, len(files), clean)); err != nil {
 			return err
+		}
+		if sha == "" && f.BlobID != "" {
+			if err := verifyGitBlob(dst, f.BlobID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

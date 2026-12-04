@@ -2,186 +2,137 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
-const { spawn } = require('child_process');
-const BIN = process.env.RELAY_BIN || require('path').join(__dirname, '..', 'relay-test');
-let proc;
+const { startRelay, request, listen, wait } = require('./harness');
 
 const ID = 'testid1234567890';
-let base;
+const good = { model: 'tts-1-hd', voice: 'hazed', text: 'hello', user: 'Jess', command: 'hazed' };
+let R, auth;
+const call = (method, p, body, h) => request(R.base, method, p, body, Object.assign({ Authorization: 'Bearer ' + R.secret }, h || {}));
+const open = (method, p, body, h) => request(R.base, method, p, body, h);
 
-function request(method, path, body) {
-  return new Promise((resolve, reject) => {
-    const req = http.request(base + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {} }, (res) => {
-      let data = '';
-      res.on('data', (c) => (data += c));
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: data }));
-    });
-    req.on('error', reject);
-    if (body !== undefined) req.write(typeof body === 'string' ? body : JSON.stringify(body));
-    req.end();
-  });
-}
-
-function listen(path) {
-  return new Promise((resolve) => {
-    const events = [];
-    const req = http.get(base + path, (res) => {
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => {
-        chunk.split('\n\n').forEach((block) => {
-          const line = block.split('\n').find((l) => l.startsWith('data: '));
-          if (line) events.push(JSON.parse(line.slice(6)));
-        });
-      });
-      resolve({ req, res, events });
-    });
-  });
-}
-
-const good = { endpoint: 'http://127.0.0.1:3900/v1/audio/speech', model: 'tts-1-hd', voice: 'hazed', format: 'wav', text: 'hello', speed: 1.1, user: 'Jess', command: 'hazed' };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-test.before(async () => {
-  const port = 20000 + Math.floor(Math.random() * 20000);
-  proc = spawn(BIN, ['--port', String(port)], { stdio: 'ignore', env: Object.assign({}, process.env, { RELAY_UPDATE_URL: 'http://127.0.0.1:9/none' }) });
-  base = 'http://127.0.0.1:' + port;
-  for (let i = 0; i < 50; i++) { try { await request('GET', '/'); return; } catch (e) { await wait(100); } }
-  throw new Error('relay did not start');
-});
-test.after(() => { proc.kill(); });
+test.before(async () => { R = await startRelay(); });
+test.after(() => R && R.stop());
 
 test('delivers a posted command to a connected listener', async () => {
-  const l = await listen('/events?id=' + ID);
+  const l = await listen(R.base, '/events?id=' + ID);
   await wait(50);
-  assert.deepStrictEqual(JSON.parse((await request('GET', '/status?id=' + ID)).body), { ok: true, listeners: 1 });
-  const r = await request('POST', '/send?id=' + ID, good);
+  assert.deepStrictEqual((await call('GET', '/status?id=' + ID)).json, { ok: true, listeners: 1 });
+  const r = await call('POST', '/send?id=' + ID, good);
   assert.strictEqual(r.status, 200);
-  assert.deepStrictEqual(JSON.parse(r.body), { ok: true, listeners: 1 });
+  assert.deepStrictEqual(r.json, { ok: true, listeners: 1 });
   await wait(100);
   assert.strictEqual(l.events.length, 1);
   assert.strictEqual(l.events[0].text, 'hello');
   assert.strictEqual(l.events[0].voice, 'hazed');
-  assert.strictEqual(l.events[0].speed, 1.1);
+  assert.strictEqual(l.events[0].v, 3);
   l.req.destroy();
 });
 
-test('does not leak to listeners with a different id', async () => {
-  const other = await listen('/events?id=otherid1234567890');
+test('/info is open, names the program and the protocol', async () => {
+  const r = await open('GET', '/info');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.json.kind, 'simplevoice');
+  assert.strictEqual(r.json.protocol, 4);
+  assert.strictEqual(r.json.version, '1.1.0');
+});
+
+test('no secret, a wrong secret or a bare secret: /send and /status are refused and nothing is delivered', async () => {
+  const l = await listen(R.base, '/events?id=' + ID);
   await wait(50);
-  const r = await request('POST', '/send?id=' + ID, good);
-  assert.strictEqual(JSON.parse(r.body).listeners, 0);
+  for (const h of [undefined, { Authorization: 'Bearer wrong' }, { Authorization: R.secret }]) {
+    assert.strictEqual((await open('POST', '/send?id=' + ID, good, h)).status, 401);
+    assert.strictEqual((await open('GET', '/status?id=' + ID, undefined, h)).status, 401);
+  }
+  await wait(100);
+  assert.strictEqual(l.events.length, 0);
+  l.req.destroy();
+});
+
+test('the OBS page needs no secret: events and overlay stay open', async () => {
+  const l = await listen(R.base, '/events?id=' + ID);
+  assert.strictEqual(l.res.statusCode, 200);
+  l.req.destroy();
+  assert.strictEqual((await open('GET', '/overlay.html')).status, 200);
+});
+
+test('does not leak to listeners with a different id', async () => {
+  const other = await listen(R.base, '/events?id=otherid1234567890');
+  await wait(50);
+  const r = await call('POST', '/send?id=' + ID, good);
+  assert.strictEqual(r.json.listeners, 0);
   await wait(100);
   assert.strictEqual(other.events.length, 0);
   other.req.destroy();
 });
 
 test('listener count drops when OBS disconnects', async () => {
-  const l = await listen('/events?id=' + ID);
+  const l = await listen(R.base, '/events?id=' + ID);
   await wait(50);
   l.req.destroy();
   await wait(150);
-  assert.strictEqual(JSON.parse((await request('GET', '/status?id=' + ID)).body).listeners, 0);
+  assert.strictEqual((await call('GET', '/status?id=' + ID)).json.listeners, 0);
 });
 
 test('rejects bad ids and bad payloads', async () => {
-  assert.strictEqual((await request('POST', '/send?id=x', good)).status, 400);
-  assert.strictEqual((await request('GET', '/events')).status, 400);
-  assert.strictEqual((await request('POST', '/send?id=' + ID, '{not json')).status, 400);
-  assert.strictEqual((await request('POST', '/send?id=' + ID, Object.assign({}, good, { text: '' }))).status, 400);
-  assert.strictEqual((await request('POST', '/send?id=' + ID, Object.assign({}, good, { endpoint: 'file:///etc/passwd' }))).status, 400);
-  assert.strictEqual((await request('POST', '/send?id=' + ID, Object.assign({}, good, { voice: 'x'.repeat(300) }))).status, 400);
-  assert.strictEqual((await request('POST', '/send?id=' + ID, 'x'.repeat(20000))).status, 413);
+  assert.strictEqual((await call('POST', '/send?id=x', good)).status, 400);
+  assert.strictEqual((await open('GET', '/events')).status, 400);
+  assert.strictEqual((await call('POST', '/send?id=' + ID, '{not json')).status, 400);
+  assert.strictEqual((await call('POST', '/send?id=' + ID, Object.assign({}, good, { text: '' }))).status, 400);
+  assert.strictEqual((await call('POST', '/send?id=' + ID, Object.assign({}, good, { voice: 'x'.repeat(300) }))).status, 400);
+  assert.strictEqual((await call('POST', '/send?id=' + ID, 'x'.repeat(20000))).status, 413);
 });
 
-test('drops out-of-range speed and unsafe format instead of forwarding them', async () => {
-  const l = await listen('/events?id=' + ID);
+test('speed, format and endpoint of an older extension are not forwarded', async () => {
+  const l = await listen(R.base, '/events?id=' + ID);
   await wait(50);
-  await request('POST', '/send?id=' + ID, Object.assign({}, good, { speed: 99, format: '../../x' }));
+  await call('POST', '/send?id=' + ID, Object.assign({}, good, { speed: 1.5, format: 'mp3', endpoint: 'http://evil.example/' }));
   await wait(100);
   assert.strictEqual(l.events[0].speed, undefined);
-  assert.strictEqual(l.events[0].format, 'wav');
+  assert.strictEqual(l.events[0].format, undefined);
+  assert.strictEqual(l.events[0].endpoint, undefined);
   l.req.destroy();
 });
 
-function upstream(handler) {
-  return new Promise((resolve) => {
-    const seen = [];
-    const s = http.createServer((req, res) => {
-      let body = '';
-      req.on('data', (c) => (body += c));
-      req.on('end', () => { seen.push({ url: req.url, body: JSON.parse(body) }); handler(req, res); });
-    });
-    s.listen(0, '127.0.0.1', () => resolve({ s, seen, url: 'http://127.0.0.1:' + s.address().port + '/v1/audio/speech' }));
-  });
-}
-
-test('proxy: forwards a speech request to VoiceStudio (which sends no CORS headers) and returns the audio', async () => {
-  const up = await upstream((req, res) => { res.setHeader('Content-Type', 'audio/wav'); res.end(Buffer.from('RIFFfakewav')); });
-  const l = await listen('/events?id=' + ID);
-  await wait(50);
-  const body = { model: 'tts-1-hd', input: 'hi', voice: 'hazed', response_format: 'wav', speed: 1.1 };
-  const r = await request('POST', '/tts?id=' + ID, { endpoint: up.url, body });
-  assert.strictEqual(r.status, 200);
-  assert.strictEqual(r.headers['content-type'], 'audio/wav');
-  assert.strictEqual(r.headers['access-control-allow-origin'], '*');
-  assert.strictEqual(r.body, 'RIFFfakewav');
-  assert.deepStrictEqual(up.seen[0].body, body);
-  l.req.destroy(); up.s.close();
+test('the old speech proxy /tts is gone', async () => {
+  assert.strictEqual((await call('POST', '/tts?id=' + ID, { endpoint: 'http://127.0.0.1:3900/v1/audio/speech', body: { input: 'x' } })).status, 404);
 });
 
-test('proxy: passes VoiceStudio error status through', async () => {
-  const up = await upstream((req, res) => { res.writeHead(500); res.end('model not found'); });
-  const l = await listen('/events?id=' + ID);
-  await wait(50);
-  const r = await request('POST', '/tts?id=' + ID, { endpoint: up.url, body: { input: 'x' } });
-  assert.strictEqual(r.status, 500);
-  assert.strictEqual(r.body, 'model not found');
-  l.req.destroy(); up.s.close();
-});
-
-test('proxy: unreachable VoiceStudio gives a clear 502 message', async () => {
-  const tmp = http.createServer();
-  await new Promise((r) => tmp.listen(0, '127.0.0.1', r));
-  const port = tmp.address().port;
-  await new Promise((r) => tmp.close(r));
-  const l = await listen('/events?id=' + ID);
-  await wait(50);
-  const r = await request('POST', '/tts?id=' + ID, { endpoint: 'http://127.0.0.1:' + port + '/v1/audio/speech', body: { input: 'x' } });
-  assert.strictEqual(r.status, 502);
-  assert.match(JSON.parse(r.body).error, /Could not reach VoiceStudio at 127\.0\.0\.1:\d+ \(ECONNREFUSED\)/);
-  l.req.destroy();
-});
-
-test('proxy: works without an OBS page connected (settings Test), refuses non-speech endpoints and bad ids', async () => {
-  const up = await upstream((req, res) => { res.setHeader('Content-Type', 'audio/wav'); res.end(Buffer.from('RIFFok')); });
-  const noListener = await request('POST', '/tts?id=nobodyhere123456', { endpoint: up.url, body: { input: 'x' } });
-  assert.strictEqual(noListener.status, 200);
-  assert.strictEqual(noListener.body, 'RIFFok');
-  up.s.close();
-  assert.strictEqual((await request('POST', '/tts?id=short', { endpoint: up.url, body: {} })).status, 400);
-  assert.strictEqual((await request('POST', '/tts?id=' + ID, { endpoint: 'http://127.0.0.1:3900/admin/delete', body: {} })).status, 400);
-  assert.strictEqual((await request('POST', '/tts?id=' + ID, { endpoint: 'file:///etc/passwd', body: {} })).status, 400);
-  assert.strictEqual((await request('POST', '/tts?id=' + ID, { endpoint: 'http://127.0.0.1:3900/v1/audio/speech' })).status, 400);
-});
-
-test('serves the overlay and allows CORS', async () => {
-  const page = await request('GET', '/overlay.html');
-  assert.strictEqual(page.status, 200);
-  assert.match(page.body, /overlay\.js/);
-  assert.strictEqual((await request('GET', '/overlay.js')).status, 200);
-  assert.strictEqual((await request('GET', '/server.js')).status, 404); // source is not served
-  const pre = await request('OPTIONS', '/send?id=' + ID);
+test('serves the overlay and allows CORS including the Authorization header', async () => {
+  assert.match((await open('GET', '/overlay.html')).body, /overlay\.js/);
+  assert.strictEqual((await open('GET', '/overlay.js')).status, 200);
+  assert.strictEqual((await open('GET', '/server.js')).status, 404); // source is not served
+  const pre = await open('OPTIONS', '/send?id=' + ID);
   assert.strictEqual(pre.status, 204);
   assert.strictEqual(pre.headers['access-control-allow-origin'], '*');
+  assert.match(pre.headers['access-control-allow-headers'], /Authorization/);
+});
+
+test('the panel shows the secret on this computer only, with its header; a reset replaces it', async () => {
+  const H = { 'X-Relay-Panel': '1' };
+  assert.strictEqual((await open('GET', '/api/pair')).status, 403);
+  const p = await open('GET', '/api/pair', undefined, H);
+  assert.strictEqual(p.status, 200);
+  assert.strictEqual(p.json.secret, R.secret);
+  assert.match(p.json.code, /^SVOBS1-[A-Za-z0-9_-]+-[A-Z2-9]{4}$/);
+  const n = await open('POST', '/api/pair/new', undefined, H);
+  assert.strictEqual(n.status, 200);
+  assert.notStrictEqual(n.json.secret, R.secret);
+  assert.strictEqual((await call('GET', '/status?id=' + ID)).status, 401); // the old secret no longer works
+  R.secret = n.json.secret;
+  assert.strictEqual((await call('GET', '/status?id=' + ID)).status, 200);
+});
+
+test('voices, models and the soundbite list need the secret; no program but SimpleVoice is served (no /vs)', async () => {
+  for (const p of ['/v1/models', '/v1/audio/voices', '/v1/soundbites']) {
+    assert.strictEqual((await open('GET', p)).status, 401, p);
+    assert.strictEqual((await call('GET', p)).status, 200, p);
+  }
+  assert.strictEqual((await call('GET', '/vs/health')).status, 404);
 });
 
 test('shutdown: refused without the stop header, closes the program with it', async () => {
-  assert.strictEqual((await request('POST', '/shutdown')).status, 403);
-  const stopped = new Promise((r) => proc.on('exit', r));
-  const r = await new Promise((resolve, reject) => {
-    const req = http.request(base + '/shutdown', { method: 'POST', headers: { 'X-Relay-Stop': '1' } }, (res) => { res.resume(); resolve(res.statusCode); });
-    req.on('error', reject); req.end();
-  });
-  assert.strictEqual(r, 200);
+  assert.strictEqual((await open('POST', '/shutdown')).status, 403);
+  const stopped = new Promise((r) => R.proc.on('exit', r));
+  assert.strictEqual((await open('POST', '/shutdown', undefined, { 'X-Relay-Stop': '1' })).status, 200);
   await stopped;
 });

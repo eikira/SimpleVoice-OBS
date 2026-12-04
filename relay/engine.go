@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -41,7 +42,9 @@ type engine struct {
 	msg         string
 	dev         string
 	port        int
-	mode        string // auto | gpu | cpu: what the user chose
+	mode        string // auto | gpu | cpu | mlx: what the user chose
+	mlxNow      bool   // the engine running (or starting) now is the MLX one
+	mlxFailed   bool   // automatic mode tried MLX and it did not start: the regular graphics card engine is used
 	kind        string // gpu | cpu: what is running (or starting) now
 	fellBack    bool   // auto mode found no usable graphics card and uses the processor engine
 	retry       bool   // the supervisor should start again at once (engine switch, not a failure)
@@ -63,15 +66,41 @@ func newEngine(c engineCfg) *engine {
 		busy: make(chan struct{}, 1), state: "stopped", mode: "auto", done: make(chan struct{}), steps: c.steps}
 }
 
-// setMode chooses the engine: auto (graphics card if there is one, else processor), gpu or cpu.
+// setMode chooses the engine: auto (graphics card if there is one, else processor), gpu, cpu (built-in
+// voices, Kokoro) or mlx (Mac only: the same voice cloning model through Apple MLX, installed by Setup).
 func (e *engine) setMode(m string) bool {
-	if m != "auto" && m != "gpu" && m != "cpu" {
+	if m != "auto" && m != "gpu" && m != "cpu" && m != "mlx" {
 		return false
 	}
 	e.mu.Lock()
-	e.mode, e.fellBack, e.note = m, false, ""
+	e.mode, e.fellBack, e.mlxFailed, e.note = m, false, false, ""
 	e.mu.Unlock()
 	return true
+}
+
+// mlxPlatform tells whether this computer can run the MLX engine at all: a Mac with an Apple chip.
+// A variable so the tests can pretend.
+var mlxPlatform = func() bool { return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" }
+
+// mlxInstalled reports whether Setup put the MLX packages and the MLX copy of the voice model next to the
+// regular engine (folder "extra", see setup/install.go).
+func (e *engine) mlxInstalled() bool {
+	extra := filepath.Join(filepath.Dir(filepath.Dir(e.cfg.model)), "extra")
+	for _, p := range []string{filepath.Join(extra, "mlx", "site"), filepath.Join(extra, "hf")} {
+		if st, err := os.Stat(p); err != nil || !st.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+// wantsMLX decides whether the next start runs the MLX engine: when the user chose it, or in automatic mode on a
+// Mac with an Apple chip when Setup installed it (and it did not fail before). Call with e.mu held.
+func (e *engine) wantsMLX() bool {
+	if e.mode == "mlx" {
+		return true
+	}
+	return e.mode == "auto" && !e.mlxFailed && !e.fellBack && mlxPlatform() && e.mlxInstalled()
 }
 
 // backend decides what to run now.
@@ -274,6 +303,11 @@ func (e *engine) supervise(done chan struct{}) {
 		e.mu.Lock()
 		again := e.retry
 		e.retry = false
+		if !again && e.mode == "auto" && e.mlxNow && e.state == "starting" {
+			// Automatic mode: the MLX engine stopped before it was ready. Use the regular graphics card engine.
+			e.mlxFailed, e.mlxNow, again = true, false, true
+			e.note = "The MLX engine stopped while starting, so the regular graphics card engine is used. Choose MLX in the engine list to try it again."
+		}
 		e.mu.Unlock()
 		if again {
 			fails--
@@ -307,11 +341,20 @@ func (e *engine) runOnce(done chan struct{}, backend string) {
 		kind = "cpu"
 	}
 	e.mu.Lock()
-	e.kind, e.asr, e.asrErr = kind, "loading", ""
+	useMLX := backend == "omnivoice" && e.wantsMLX()
+	e.kind, e.asr, e.asrErr, e.mlxNow = kind, "loading", "", useMLX
 	e.mu.Unlock()
-	e.addLog("Starting the " + map[string]string{"gpu": "graphics card", "cpu": "processor"}[kind] + " engine...")
+	startName := map[string]string{"gpu": "graphics card", "cpu": "processor"}[kind]
+	if useMLX {
+		startName = "voice cloning engine on the Apple GPU through MLX"
+	}
+	e.addLog("Starting the " + startName + " engine...")
 	cmd := exec.Command(e.cfg.python, e.cfg.script, "--parent", strconv.Itoa(os.Getpid()), "--port", strconv.Itoa(port), "--backend", backend, "--model", e.cfg.model, "--kokoro", e.cfg.kokoro, "--asr", e.cfg.asr)
 	cmd.Env = append(os.Environ(), "OMNIVOICE_TOKEN="+e.token, "PYTHONNOUSERSITE=1", "PYTHONUTF8=1", "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1", "HF_HUB_DISABLE_TELEMETRY=1")
+	if useMLX {
+		extra := filepath.Join(filepath.Dir(filepath.Dir(e.cfg.model)), "extra")
+		cmd.Env = append(cmd.Env, "OMNI_ENGINE=mlx", "OMNI_EXTRA_DIR="+extra, "HF_HOME="+filepath.Join(extra, "hf"))
+	}
 	hideWindow(cmd)
 	out := &lineLog{e: e}
 	cmd.Stdout, cmd.Stderr = out, out
@@ -416,17 +459,25 @@ func (e *engine) watchHealth(port int, exited, done chan struct{}) {
 			case "error":
 				e.mu.Lock()
 				switch {
+				case e.mode == "auto" && e.mlxNow && !e.mlxFailed:
+					// Automatic mode: MLX could not start. The regular graphics card engine takes over.
+					e.mlxFailed, e.mlxNow, e.retry = true, false, true
+					e.note = "The MLX engine could not start (" + h.Error + "), so the regular graphics card engine is used. Choose MLX in the engine list to try it again."
+					e.mu.Unlock()
+					e.addLog("The MLX engine failed: " + h.Error + ". Switching to the regular graphics card engine.")
+					e.stopWorker()
+					return
 				case e.mode == "auto" && !e.fellBack && e.kind == "gpu":
 					// Automatic mode: whatever stops the graphics card engine, the processor engine takes over.
 					e.fellBack, e.retry = true, true
-					msg := "No NVIDIA graphics card was found, so the processor engine is used."
+					msg := "No supported graphics card was found, so the processor engine is used."
 					if h.Reason != "no_gpu" {
 						msg = "The graphics card engine could not start (" + h.Error + "), so the processor engine is used. Switch the engine in the panel to try the graphics card again."
 					}
 					e.note = msg
 					e.mu.Unlock()
 					if h.Reason == "no_gpu" {
-						e.addLog("No NVIDIA graphics card was found. Switching to the processor engine.")
+						e.addLog("No supported graphics card was found. Switching to the processor engine.")
 					} else {
 						e.addLog("The graphics card engine failed: " + h.Error + ". Switching to the processor engine.")
 					}

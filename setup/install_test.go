@@ -44,6 +44,7 @@ func testInstaller(t *testing.T) *installer {
 		return nil
 	}
 	shellCalls = nil
+	useCards(t, []card{{name: "NVIDIA GeForce RTX 3050", memMB: 4096, cc: 8.6}}, nil) // the same card in every test unless it says otherwise
 	i.wait = time.Millisecond
 	i.client = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if !strings.HasPrefix(addr, "127.0.0.1:") {
@@ -208,8 +209,6 @@ func fakeSetup(t *testing.T) (*installer, *[]string, *fakeNet) {
 		calls = append(calls, filepath.Base(name)+" "+strings.Join(args, " "))
 		site := filepath.Join(i.runtimeDir(), "Lib", "site-packages")
 		switch {
-		case name == "nvidia-smi":
-			logf("NVIDIA GeForce RTX 3050, 4096")
 		case strings.Contains(strings.Join(args, " "), "snapshot_download") && n.failModel.Load():
 			return errors.New("blocked")
 		case len(args) > 1 && args[1] == pipBoot:
@@ -248,7 +247,7 @@ func TestFullFlowAndRerun(t *testing.T) {
 	if !strings.Contains(string(pth), "\nimport site") {
 		t.Fatalf("import site not enabled: %q", pth)
 	}
-	want := []string{"nvidia-smi", "python.exe -c", "torch-2.8.0+cu128", "omnivoice==0.2.1", "imageio-ffmpeg==0.8.1", "kokoro-onnx==0.6.1", "python.exe -c import torch", "worker.py --make-starters"}
+	want := []string{"python.exe -c", "torch-2.8.0+cu128", "omnivoice==0.2.1", "imageio-ffmpeg==0.8.1", "kokoro-onnx==0.6.1", "python.exe -c import torch", "worker.py --make-starters"}
 	if len(*calls) != len(want) {
 		t.Fatalf("calls: %q", *calls)
 	}
@@ -257,8 +256,8 @@ func TestFullFlowAndRerun(t *testing.T) {
 			t.Errorf("call %d = %q, want %q", k, (*calls)[k], w)
 		}
 	}
-	if !strings.Contains(strings.Join(logs, "\n"), "less than 6 GB") {
-		t.Error("no low VRAM warning")
+	if all := strings.Join(logs, "\n"); !strings.Contains(all, "RTX 3050") || strings.Contains(all, "6 GB") {
+		t.Errorf("a 4 GB RTX 3050 is accepted without a memory warning: %s", all)
 	}
 	if st, err := os.Stat(filepath.Join(i.dir, "voices")); err != nil || !st.IsDir() {
 		t.Error("voices folder missing")
@@ -283,20 +282,28 @@ func TestFullFlowAndRerun(t *testing.T) {
 
 func TestNoGPUOnlyWarns(t *testing.T) {
 	i, calls, _ := fakeSetup(t)
+	useCards(t, nil, nil) // no card at all
 	var logs []string
 	i.logf = func(l string) { logs = append(logs, l) }
-	base := i.exec
-	i.exec = func(ctx context.Context, env []string, logf func(string), name string, args ...string) error {
-		if name == "nvidia-smi" {
-			return errors.New("not found")
-		}
-		return base(ctx, env, logf, name, args...)
-	}
 	if err := i.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(logs, "\n"), "No NVIDIA GPU or driver found") || len(*calls) != 7 {
+	if !strings.Contains(strings.Join(logs, "\n"), "No supported graphics card was found") || len(*calls) != 7 {
 		t.Fatalf("logs=%q calls=%v", logs, *calls)
+	}
+}
+
+func TestRefusedCardSaysSoAndContinues(t *testing.T) {
+	i, _, _ := fakeSetup(t)
+	useCards(t, []card{{name: "NVIDIA GeForce GTX 1660", memMB: 6144, cc: 7.5}}, nil)
+	var logs []string
+	i.logf = func(l string) { logs = append(logs, l) }
+	if err := i.run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(logs, "\n")
+	if !strings.Contains(all, "GTX 1660: this card cannot be used") || !strings.Contains(all, "processor engine will be used") {
+		t.Fatalf("logs=%q", logs)
 	}
 }
 
@@ -352,7 +359,7 @@ func testServer(t *testing.T, run func(context.Context) error) (*server, *httpte
 			return []compInfo{{ID: "base", Required: true}, {ID: "cpu"}, {ID: "gpu"}, {ID: "asr"}}, compInfo{ID: "libs"}
 		},
 		setSel: func(v selection) { gotSel = &v },
-		hw:     func() hardware { return hardware{GPU: true, Usable: true, Tier: "good", FreeMB: 50000} }}
+		hw:     func() hardware { return hardware{GPU: true, Usable: true, Kind: kindNVIDIA, FreeMB: 50000} }}
 	ts := httptest.NewServer(s.handler())
 	t.Cleanup(ts.Close)
 	s.host = strings.TrimPrefix(ts.URL, "http://")
@@ -1339,7 +1346,7 @@ func TestBuildNumberIsShownEverywhere(t *testing.T) {
 	var b bytes.Buffer
 	b.ReadFrom(resp.Body)
 	resp.Body.Close()
-	if !strings.Contains(b.String(), "Setup "+setupBuild) || strings.Contains(b.String(), "{{BUILD}}") {
+	if !strings.Contains(b.String(), "Version "+setupBuild) || strings.Contains(b.String(), "{{BUILD}}") {
 		t.Fatal("page does not show the build number")
 	}
 	i, _, _ := fakeSetup(t)
@@ -1583,40 +1590,13 @@ func onlyArg(args []string) string {
 	return "Heart"
 }
 
-func TestGraphicsCardGuide(t *testing.T) {
-	cases := []struct {
-		name   string
-		vram   int
-		capab  float64
-		usable bool
-		tier   string
-	}{
-		{"", 0, 0, false, "none"},
-		{"NVIDIA GeForce GTX 1060", 6144, 6.1, false, "unsupported"},
-		{"NVIDIA GeForce GTX 1660", 6144, 7.5, true, "low"},
-		{"NVIDIA GeForce RTX 3050", 4096, 8.6, true, "low"},
-		{"NVIDIA GeForce RTX 3060", 12288, 8.6, true, "good"},
-		{"NVIDIA GeForce RTX 5070", 12227, 12.0, true, "good"},
-		{"NVIDIA GeForce RTX 3070", 8192, 0, true, "good"}, // an old driver does not say the generation
-	}
-	for _, c := range cases {
-		u, tier, info := rate(c.name, c.vram, c.capab)
-		if u != c.usable || tier != c.tier || info == "" {
-			t.Errorf("%s: usable %v tier %s", c.name, u, tier)
-		}
-		if c.name != "" && !strings.Contains(info, "Rough guide") {
-			t.Errorf("%s: the guide must say it is not measured", c.name)
-		}
-	}
-}
-
 // With no usable card, nothing that only the graphics card engine needs is selected,
 // even if the page asks for it.
 func TestNoUsableCardMeansProcessorEngineOnly(t *testing.T) {
 	i, _, _ := fakeSetup(t)
 	var got selection
 	s := &server{ctx: context.Background(), host: "127.0.0.1:1", state: "idle", quit: make(chan struct{}, 1)}
-	s.hw = func() hardware { return hardware{Tier: "none"} }
+	s.hw = func() hardware { return hardware{} }
 	s.parts = i.components
 	s.setSel = func(v selection) { got = v }
 	s.setOpts = func(options) {}

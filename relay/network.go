@@ -8,6 +8,7 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"net"
@@ -241,7 +242,7 @@ func (r *relay) handleNetwork(w http.ResponseWriter, req *http.Request, path str
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Write(networkHTML)
+		w.Write(bytes.ReplaceAll(networkHTML, []byte("{{VERSION}}"), []byte(version)))
 	case req.Method == http.MethodGet && path == "/api/network":
 		if !isLocalClient(req.RemoteAddr) {
 			fail(w, 403, "forbidden")

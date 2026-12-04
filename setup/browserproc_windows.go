@@ -42,3 +42,8 @@ func closeBrowser(profile string) {
 func endOtherSetups() {
 	runPS(psKillOtherSetups, "SV_PID="+strconv.Itoa(os.Getpid()), "SV_MATCH="+profilePrefix(), "SV_NAME="+productionName)
 }
+
+// closeMacWindows only exists for macOS (see macclose.go).
+func closeMacWindows(string) {}
+
+func setMacTerminalHidden(bool) {}

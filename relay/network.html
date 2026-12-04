@@ -16,7 +16,7 @@ button:disabled{opacity:.5;cursor:default}
 .msg{margin:10px 0;color:#bfe6cc}.err{color:#ff9d96}.note{color:#b8bcc4;font-size:13px}
 code{background:#0f1114;padding:1px 6px;border-radius:4px}
 </style></head><body>
-<h1>Listening address</h1>
+<h1>Listening address <span style="font-size:13px;font-weight:400;opacity:.7">SimpleVoice OBS Relay Version {{VERSION}}</span></h1>
 <div class="note">Which network address this relay answers on. This page opens only on this computer.</div>
 
 <div class="warn" id="warn1">Choose your real home or office network. Do not choose a VPN or virtual adapter.</div>
@@ -83,6 +83,7 @@ if(/linux/i.test(navigator.platform||navigator.userAgent)&&!/android/i.test(navi
     if(!state)return;
     $('warn2').textContent='The extension reaches this relay at the address in its pairing code or Relay address (port '+state.port+' now). After you change the address or the port, paste the new pairing code (it is shown in the control panel).';
     var nowText=state.listening==='127.0.0.1'?'Now listening on: this PC only (127.0.0.1), port '+state.port:'Now listening on: '+state.listening+', port '+state.port;
+    if(state.listening!=='127.0.0.1')nowText+='. Anyone on this network can read the traffic. Use only on a network you trust.';
     $('now').textContent=nowText;
     $('fallback').hidden=!state.note;$('fallback').textContent=state.note||'';
     var f=$('form');f.textContent='';

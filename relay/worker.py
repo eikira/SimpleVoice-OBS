@@ -157,6 +157,38 @@ class NoGPU(RuntimeError):
 # ---- speech engines ------------------------------------------------------------------------
 
 
+def pick_device(torch):
+    """Which graphics device runs the voice model: (device, name), or (None, "") when there is none.
+    With several cards the policy of Setup applies: NVIDIA before Apple before Intel; among NVIDIA cards one that
+    Setup accepts (the name has RTX, or compute capability 8.0 or higher) comes first, then the one with the
+    most video memory; among Intel cards the one with the most video memory. The first one wins a tie."""
+    if torch.cuda.is_available():
+        best, best_key = 0, None
+        for i in range(torch.cuda.device_count()):
+            try:
+                props = torch.cuda.get_device_properties(i)
+                allowed = "RTX" in torch.cuda.get_device_name(i).upper() or props.major >= 8
+                key = (allowed, props.total_memory)
+            except Exception:
+                key = (False, 0)
+            if best_key is None or key > best_key:
+                best, best_key = i, key
+        return "cuda:%d" % best, torch.cuda.get_device_name(best)
+    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+        return "mps", "Apple GPU (MPS)"  # Apple Silicon Macs
+    if hasattr(torch, "xpu") and torch.xpu.is_available():  # Intel Arc (PyTorch build for Intel GPUs)
+        best, best_mem = 0, -1
+        for i in range(torch.xpu.device_count()):
+            try:
+                mem = torch.xpu.get_device_properties(i).total_memory
+            except Exception:
+                mem = 0
+            if mem > best_mem:
+                best, best_mem = i, mem
+        return "xpu:%d" % best, torch.xpu.get_device_name(best)
+    return None, ""
+
+
 class OmniBackend:
     kind = "gpu"
 
@@ -167,12 +199,9 @@ class OmniBackend:
         log("loading the OmniVoice code...")
         from omnivoice import OmniVoice
 
-        if torch.cuda.is_available():
-            dev, name = "cuda:0", torch.cuda.get_device_name(0)
-        elif getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
-            dev, name = "mps", "Apple GPU (MPS)"  # Apple Silicon Macs
-        else:
-            raise NoGPU("No NVIDIA GPU (or Apple GPU on a Mac) is available to PyTorch.")
+        dev, name = pick_device(torch)
+        if dev is None:
+            raise NoGPU("No NVIDIA GPU (or Apple GPU on a Mac, or Intel Arc GPU) is available to PyTorch.")
         self.torch = torch
         log("loading the voice model onto the graphics card...")
         self.model = OmniVoice.from_pretrained(model_dir, device_map=dev, dtype=torch.float16)
@@ -209,6 +238,67 @@ class OmniBackend:
         return pcm, int(self.model.sampling_rate)
 
 
+def _extra_site(name):
+    """The MLX engine (macOS) lives in its own folder, so it cannot disturb the main engine's packages."""
+    d = os.environ.get("OMNI_EXTRA_DIR", "")
+    if not d:
+        raise RuntimeError("The MLX engine is not installed. Run Setup again and tick \"Apple GPU through MLX\".")
+    site = os.path.join(d, name, "site")
+    if not os.path.isdir(site):
+        raise RuntimeError("The MLX engine is not installed. Run Setup again and tick \"Apple GPU through MLX\".")
+    sys.path.insert(0, site)
+
+
+def _pcm16(audio):
+    import numpy as np
+
+    a = np.asarray(audio, dtype=np.float32).reshape(-1)
+    return (np.clip(a, -1.0, 1.0) * 32767).astype("<i2").tobytes()
+
+
+class MlxBackend:
+    """Voice cloning on the Apple GPU through MLX (mlx-audio): the OmniVoice model, same voices and quality as the
+    regular graphics card engine. Setup installs the packages into extra/mlx/site and the model into extra/hf."""
+
+    kind = "gpu"
+    REPO = "mlx-community/OmniVoice-bf16"
+    LABEL = "Apple GPU (MLX)"
+
+    def __init__(self):
+        _extra_site("mlx")
+        log("loading MLX...")
+        from mlx_audio.tts.utils import load_model
+
+        log("loading the voice model (MLX)...")
+        self.model = load_model(self.REPO)
+        status["device"] = self.LABEL
+        log("warming up (the first sentence is slow)...")
+        try:
+            self._run("Hello.", "", "", "")
+        except Exception as e:  # warm-up is optional (and needs a reference voice)
+            log("warm-up skipped: %s" % e)
+
+    def voices(self):
+        return []
+
+    def _run(self, text, wav, ref_text, language):
+        import numpy as np
+
+        args = {"text": text}
+        if wav:
+            args["ref_audio"], args["ref_text"] = wav, ref_text
+        if language:
+            args["language"] = language
+        parts = [np.asarray(r.audio, dtype=np.float32).reshape(-1) for r in self.model.generate(**args)]
+        if not parts:
+            raise RuntimeError("the engine returned no audio")
+        return np.concatenate(parts), int(getattr(self.model, "sample_rate", 24000) or 24000)
+
+    def synth(self, text, voice, wav, ref_text, speed, steps, language=""):
+        audio, rate = self._run(text, wav, ref_text, language)
+        return _pcm16(audio), rate
+
+
 class KokoroBackend:
     kind = "cpu"
 
@@ -240,11 +330,13 @@ class FakeBackend:
         self.kind = kind
         if kind == "gpu" and os.environ.get("OMNIVOICE_FAKE_NOGPU") == "1":
             raise NoGPU("No NVIDIA GPU is available to PyTorch.")
+        if kind == "gpu" and os.environ.get("OMNI_ENGINE", "") == "mlx" and os.environ.get("OMNIVOICE_FAKE_MLXFAIL") == "1":
+            raise ImportError("No module named 'mlx_audio'")
         if kind == "gpu" and os.environ.get("OMNIVOICE_FAKE_FAIL") == "1":
             raise ImportError("cannot import name 'AutoFeatureExtractor' from 'transformers'")
         if os.environ.get("OMNIVOICE_FAKE_SLOW") == "1":
             time.sleep(1.5)
-        status["device"] = "fake"
+        status["device"] = "fake-mlx" if os.environ.get("OMNI_ENGINE", "") == "mlx" else "fake"
 
     def voices(self):
         return list(KOKORO_VOICES)[:4] if self.kind == "cpu" else []
@@ -309,8 +401,9 @@ class Transcriber:
             from transformers import pipeline
 
             # On a big GPU Whisper lives there too; otherwise it uses the CPU and leaves the video memory to the voices.
-            gpu = torch.cuda.is_available() and torch.cuda.get_device_properties(0).total_memory >= 12 * 2**30
-            dev = "cuda:0" if gpu else "cpu"
+            picked, _ = pick_device(torch)  # the same card as the voice engine, when it is an NVIDIA card with room
+            gpu = bool(picked) and picked.startswith("cuda:") and torch.cuda.get_device_properties(int(picked[5:])).total_memory >= 12 * 2**30
+            dev = picked if gpu else "cpu"
             self.pipe = pipeline("automatic-speech-recognition", model=self.dir, dtype=torch.float16 if gpu else torch.float32, device=dev)
             status["asr"], status["asr_device"] = "ready", "GPU" if gpu else "CPU"
             log("transcription model ready on %s" % status["asr_device"])
@@ -460,7 +553,11 @@ def watch_parent(pid):
 def make_backend(kind, a):
     if FAKE:
         return FakeBackend(kind)
-    return OmniBackend(a.model) if kind == "gpu" else KokoroBackend(a.kokoro)
+    if kind == "gpu":
+        if os.environ.get("OMNI_ENGINE", "") == "mlx":
+            return MlxBackend()
+        return OmniBackend(a.model)
+    return KokoroBackend(a.kokoro)
 
 
 def load(a):

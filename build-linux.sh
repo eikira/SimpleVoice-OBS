@@ -7,6 +7,7 @@ mkdir -p dist setup/payload
 rm -f setup/payload/SimpleVoiceOBSRelay.exe setup/payload/SimpleVoiceOBSRelay
 (cd relay && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../setup/payload/SimpleVoiceOBSRelay .)
 cp relay/worker.py LICENSE THIRD-PARTY-NOTICES.txt setup/payload/
-(cd setup && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../dist/SimpleVoice-OBS-Setup-linux-amd64 .)
+OUT=SimpleVoice-OBS-Setup-linux-amd64
+(cd setup && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ../dist/$OUT .)
 rm -f setup/payload/SimpleVoiceOBSRelay
-ls -la dist/SimpleVoice-OBS-Setup-linux-amd64
+ls -la dist/$OUT

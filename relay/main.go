@@ -29,7 +29,10 @@ import (
 //go:embed worker.py
 var workerPy []byte
 
-const version = "1.0.9"
+const version = "1.1.0"
+
+// minExtension is the oldest browser extension this version is made for; the panel tells the user to update an older one.
+const minExtension = "0.3.5"
 
 var logOut io.Writer = os.Stdout
 
@@ -225,7 +228,7 @@ func main() {
 	cfg := loadConfig(*host, *port)
 
 	if *showVersion {
-		fmt.Println("SimpleVoice OBS Relay " + version)
+		fmt.Println("SimpleVoice OBS Relay Version " + version)
 		fmt.Println("Free and open source software (GPL-3.0). Inspired by Social Stream Ninja.")
 		return
 	}
@@ -297,6 +300,7 @@ func main() {
 	r.drafts = filepath.Join(dataDir(), "drafts")
 	r.sounds = newSoundbites(filepath.Join(dataDir(), "soundbites"))
 	r.pairFile = filepath.Join(dataDir(), "pairing-secret.txt")
+	r.pairSecret() // made the first time, so the panel and the extension always find one
 	eng.start()
 	var ln net.Listener
 	var err error
@@ -308,11 +312,13 @@ func main() {
 		time.Sleep(200 * time.Millisecond)
 	}
 	if err != nil {
-		if runningHere(cfg) { // started a second time (Start menu, shortcut): just show the panel
+		eng.stop() // the engine was started above; do not leave it running without a relay
+		kind := portKind(cfg)
+		if kind == relayKind { // started a second time (Start menu, shortcut): just show the panel
 			openPath("http://" + dialHost(cfg) + ":" + cfg.port + "/")
 			return
 		}
-		fatal("Port " + cfg.port + " is already in use by another program. Change the port in settings.txt.")
+		fatal(portBusyMessage(cfg, kind))
 		os.Exit(1)
 	}
 	srv := &http.Server{Handler: r}
@@ -331,7 +337,7 @@ func main() {
 	if *openPanel {
 		openPath("http://" + dialHost(cfg) + ":" + cfg.port + "/")
 	}
-	logf("SimpleVoice OBS Relay %s running on http://%s:%s", version, cfg.host, cfg.port)
+	logf("SimpleVoice OBS Relay Version %s running on http://%s:%s", version, cfg.host, cfg.port)
 	if !isLocalOnly(cfg.host) {
 		logf("WARNING: listening beyond this PC (%s). Anyone on that network who knows your ID can send speech. Use only a network you trust.", cfg.host)
 	}
@@ -345,16 +351,30 @@ func main() {
 // defaultVoicesDir keeps voices next to the program (the install folder), where setup made it.
 func defaultVoicesDir() string { return filepath.Join(appDir(), "voices") }
 
-// runningHere tells if this relay is already answering on the port.
-func runningHere(cfg config) bool {
+// portKind asks whatever answers on the port who it is: "simplevoice" (this program), "voicestudio" (the
+// standalone VoiceStudio OBS Connector Relay, which uses the same port) or "" (something else).
+func portKind(cfg config) string {
 	c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil}}
-	resp, err := c.Get("http://" + dialHost(cfg) + ":" + cfg.port + "/info")
+	resp, err := c.Get("http://" + net.JoinHostPort(dialHost(cfg), cfg.port) + "/info")
 	if err != nil {
-		return false
+		return ""
 	}
 	defer resp.Body.Close()
-	var m struct{ Protocol int }
-	return json.NewDecoder(resp.Body).Decode(&m) == nil && m.Protocol >= 2
+	var m struct {
+		Kind string `json:"kind"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&m) != nil {
+		return ""
+	}
+	return m.Kind
+}
+
+// portBusyMessage says what is using the port.
+func portBusyMessage(cfg config, kind string) string {
+	if kind == "voicestudio" {
+		return "The VoiceStudio OBS Connector Relay is already running and uses port " + cfg.port + ". Close it first (right-click its icon, then Stop relay and exit), then start SimpleVoice OBS."
+	}
+	return "Port " + cfg.port + " is already in use by another program. Change the port in settings.txt."
 }
 
 // defaultPython is the Python that setup installed in the engine folder.

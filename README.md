@@ -11,14 +11,15 @@ does, so nothing else has to change.
 
 ## What you get
 
-- **Voice cloning** from a short recording (3 to 10 seconds works best, up to 20 seconds is accepted), on an NVIDIA graphics card.
+- **Voice cloning** from a short recording (3 to 10 seconds works best, up to 20 seconds is accepted), on a supported graphics card (NVIDIA RTX or newer, Intel Arc).
 - **Processor engine** that runs on any PC, with built-in voices (no cloning).
 - **13 sample voices** made during setup (you choose which), usable for cloning-quality speech right away.
 - **Control panel** with a voice list, adding and renaming voices, automatic transcription of a new recording, a Test section
   (Generate, Play/Stop, Save as MP3, WAV, FLAC or AAC), voice quality, language and "write numbers as words".
 - **Works with the extension you already use.** The relay answers the same requests as VoiceStudio:
-  `/overlay.html`, `/events`, `/send`, `/status`, `/tts`, `/info`, `/open-folder`, `/shutdown` and
-  `/v1/audio/speech`, `/v1/audio/voices`, `/v1/models`.
+  `/overlay.html`, `/events`, `/send`, `/status`, `/info`, `/open-folder`, `/shutdown` and
+  `/v1/audio/speech`, `/v1/audio/voices`, `/v1/models`. This relay serves SimpleVoice OBS only; the standalone VoiceStudio relay serves VoiceStudio only. Both use port 8787, so run only one at a time (each says so when the other holds the port).
+- **Mandatory pairing.** The relay makes and shows the secret and a pairing code (control panel, section Pairing). The extension needs it for everything it asks; the OBS page needs only its ID. The extension can never read or reset the secret.
 - **Private.** Everything runs on your PC. The relay listens on `127.0.0.1` (this PC only) unless you choose a network address for OBS or the extension on another computer (see below). The internet is used while installing (see below).
 
 ## Requirements
@@ -26,19 +27,19 @@ does, so nothing else has to change.
 | | |
 |---|---|
 | System | Windows 10 or 11 (64 bit); Linux (64 bit Intel/AMD, with a desktop and a web browser); macOS on Apple Silicon (M1 or newer; **mostly untested**, see below) |
-| Voice cloning | NVIDIA RTX 20 series or newer, with 6 GB video memory or more (GTX 16 series works, but is very slow and not recommended); on a Mac the Apple GPU, 16 GB of memory or more recommended |
+| Voice cloning | NVIDIA graphics card with "RTX" in its name, or a data-centre card of compute capability 8.0 or newer (A100, H100 and similar); Intel Arc A770, A750, A580 and the B-series (Intel cards are recognised by their PCI device number); on a Mac the Apple GPU, 16 GB of memory or more recommended. No video memory minimum |
 | Any other PC | The processor engine is installed instead: built-in voices, no cloning, no transcription |
 | Disk space | about 11.4 GB for everything, about 0.5 GB for the processor engine only, about 0.25 GB for soundbites only (estimates) |
 | Download | about 8.3 GB for everything, about 0.26 GB for the processor engine only, about 0.1 GB for soundbites only (estimates) |
 
-Older NVIDIA cards (GTX 10 series and before) and AMD or Intel graphics cards cannot use the graphics card engine. Setup detects this and installs only the processor engine, without downloading anything that only the graphics card engine needs.
+Every other card (GTX series, AMD, other Intel graphics) is refused with a short message in Setup and the processor engine is installed instead, without downloading anything that only the graphics card engine needs. On a PC with several cards the best allowed one is used for the install.
 
 ## Install
 
 1. Download the zip for your system from the releases page and unzip it: `SimpleVoice-OBS-Setup-<version>-Windows.zip`, `-Linux.zip` or `-macOS.zip`.
 2. Start the Setup (Windows: double-click `SimpleVoice-OBS-Setup.exe`; Linux and macOS: make the file executable with `chmod +x` and run it), tick what you want (**Soundbites only (smallest)** unticks every voice engine: only sound clips for emotes will play, no speech), accept the licence note if the voice model is ticked, click **Install**. The size shown updates with what you tick.
 3. When it finishes, the control panel opens. Add a voice and press **Generate** in the Test section.
-4. In the **VoiceStudio+SimpleVoice OBS Connector** extension (0.3.2 or newer) open Settings, paste the **pairing code** from the control panel (section Pairing) and click **Connect**. It selects SimpleVoice OBS and loads the voices and soundbites. Keep your OBS Browser Source URL as it is.
+4. In the **VoiceStudio+SimpleVoice OBS Connector** extension (0.3.5 or newer) open Settings, paste the **pairing code** (or the secret) from the control panel (section Pairing) into "Pairing with Speechrelay" and click **Connect**. It loads the voices and soundbites. Keep your OBS Browser Source URL as it is.
 
 Setup needs no administrator rights and does not send anything anywhere. Where it installs:
 
@@ -48,7 +49,7 @@ Setup needs no administrator rights and does not send anything anywhere. Where i
 | Linux | `~/.local/share/SimpleVoice-OBS` | Menu entry, desktop icon, start at login. If another computer cannot reach the relay, allow its port in the firewall (the control panel and the network page show the command). |
 | macOS | `~/Applications/SimpleVoice OBS.app` | Launcher app, desktop shortcut where possible, start at login. macOS may refuse an unsigned program at first (right-click, Open). |
 
-During install, Setup downloads from python.org (Linux and macOS: github.com), pypi.org, files.pythonhosted.org, download.pytorch.org (Windows), huggingface.co and github.com. The relay is designed to work offline after install (not verified on every setup).
+During install, Setup downloads from python.org (Linux and macOS: github.com), pypi.org, files.pythonhosted.org, download.pytorch.org (NVIDIA on Windows; for Intel the files are fetched by Setup itself through its local proxy), huggingface.co and github.com. The relay is designed to work offline after install (not verified on every setup).
 
 **macOS is mostly untested.** The owner installed it on an Apple Silicon Mac and the test voices worked. Not tested: voice cloning, the extension together with the relay, the desktop shortcut, a second Mac, and Intel Macs (not supported).
 
@@ -93,7 +94,7 @@ To remove everything, open the Setup again and use **Uninstall**, or use Windows
 |---|---|
 | **SimpleVoice OBS** | this whole product |
 | **SimpleVoice OBS Relay** | the background program (`SimpleVoiceOBSRelay.exe`) |
-| **VoiceStudio+SimpleVoice OBS Connector** | the Chrome/Firefox extension, version 0.3.2 or newer for everything described here |
+| **VoiceStudio+SimpleVoice OBS Connector** | the Chrome/Firefox extension, version 0.3.5 or newer |
 | **VoiceStudio OBS Connector Relay** | the separate standalone relay for VoiceStudio. SimpleVoice OBS is a replacement for it that also brings its own voices. |
 | **OmniVoice**, **Kokoro** | the voice models used by the graphics card and processor engine |
 

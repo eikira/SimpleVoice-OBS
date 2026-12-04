@@ -13,7 +13,7 @@ func TestQuickChoicesWithoutGraphicsCard(t *testing.T) {
 		`$("pAll").classList.toggle("off", !usable());`,
 		`$("pAll").classList.toggle("sel", usable() && chosen.cpu && chosen.gpu && chosen.asr);`,
 		`$("pCpu").classList.toggle("sel", chosen.cpu && !chosen.gpu && !chosen.asr);`,
-		`if (!usable()) return; Object.assign(chosen, {cpu: true, gpu: true, asr: true});`,
+		`if (!usable()) return; Object.assign(chosen, {cpu: true, gpu: true, asr: true, mlx: !!$("c_mlx")});`,
 	} {
 		if !strings.Contains(ui, want) {
 			t.Errorf("ui.html lost: %s", want)

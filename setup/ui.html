@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="google" content="notranslate">
-<title>SimpleVoice OBS Setup {{BUILD}}</title>
+<title>SimpleVoice OBS Setup - Version {{BUILD}}</title>
 <style>
 :root{color-scheme:light dark;--line:#8885;--acc:#2563eb}
 body{font:15px/1.5 system-ui,"Segoe UI",sans-serif;max-width:700px;margin:0 auto;padding:22px 20px}
@@ -37,7 +37,7 @@ pre{height:240px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#0
 </style>
 </head>
 <body>
-<h1>SimpleVoice OBS <span class="small">Setup {{BUILD}}</span></h1>
+<h1>SimpleVoice OBS Setup <span class="small" style="font-weight:400">Version {{BUILD}}</span></h1>
 <p class="sub">Read chat aloud in cloned voices, for OBS. Free and open source.</p>
 
 <div id="installed" class="box" hidden>
@@ -56,7 +56,7 @@ pre{height:240px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#0
     <p class="small">Sizes are estimates. Parts that are already installed are not downloaded again. Install folder: <code id="dir"></code></p>
   </div>
   <div class="box licence" id="lic">
-    <p>The voice model (OmniVoice) is licensed CC-BY-NC: use it for <b>non-commercial purposes only</b>. Only clone voices you are allowed to clone.</p>
+    <p>The voice model (OmniVoice, also the MLX version of it) is licensed CC-BY-NC: use it for <b>non-commercial purposes only</b>. Only clone voices you are allowed to clone.</p>
     <label><input type="checkbox" id="ok"> I understand and will use it for non-commercial purposes only.</label>
   </div>
   <div class="box">
@@ -108,7 +108,7 @@ pre{height:240px;overflow:auto;white-space:pre-wrap;font-size:12px;background:#0
 <script>
 const $ = id => document.getElementById(id), H = {"X-Setup": "1"};
 let next = 0, step = [0, 8, ""], launched = false, accessShown = false, wantLaunch = true, last = "";
-const chosen = {cpu: true, gpu: true, asr: true}, vchosen = {};
+const chosen = {cpu: true, gpu: true, asr: true, mlx: false}, vchosen = {};
 let voiceList = [], vgot = false;
 let comp = "", libs = null, hw = null, planned = {diskMB: 0, downloadMB: 0}, gotHw = false;
 const gb = mb => (mb / 1024).toFixed(mb < 1024 ? 2 : 1) + " GB";
@@ -116,12 +116,12 @@ const post = (u, b) => fetch(u, {method: "POST", headers: H, body: JSON.stringif
 const show = (id, on) => $(id).hidden = !on;
 const canGo = () => {
   const room = hw && hw.freeMB >= 0 ? hw.freeMB >= planned.diskMB + 1024 : true;
-  const needOk = chosen.gpu || (comp && JSON.parse(comp).some(c => c.installed && c.id == "gpu"));
+  const needOk = (usable() && (chosen.gpu || chosen.mlx)) || (comp && JSON.parse(comp).some(c => c.installed && c.id == "gpu"));
   $("go").disabled = !((!needOk || $("ok").checked) && room);
 };
 $("ok").onchange = canGo;
 async function replan() {
-  planned = await (await fetch("/plan?cpu=" + +chosen.cpu + "&gpu=" + +chosen.gpu + "&asr=" + +chosen.asr)).json();
+  planned = await (await fetch("/plan?cpu=" + +chosen.cpu + "&gpu=" + +chosen.gpu + "&asr=" + +chosen.asr + "&mlx=" + +chosen.mlx)).json();
   const free = hw && hw.freeMB >= 0 ? hw.freeMB : null, t = $("total");
   t.textContent = "Needs about " + gb(planned.diskMB) + " on disk and downloads about " + gb(planned.downloadMB) +
     (free === null ? "." : ". Free on this drive: " + gb(free) + ".");
@@ -130,7 +130,7 @@ async function replan() {
   if (bad) t.textContent += " That is not enough: free some space or untick a part.";
   if (!chosen.cpu && !chosen.gpu) t.textContent += " Soundbites only: sound clips will play, but text will not be read aloud until you add an engine (run Setup again).";
   quick();
-  show("lic", chosen.gpu || (comp && JSON.parse(comp).some(c => c.installed && c.id == "gpu")));
+  show("lic", (usable() && (chosen.gpu || chosen.mlx)) || (comp && JSON.parse(comp).some(c => c.installed && c.id == "gpu")));
   canGo(); rows();
 }
 // Which quick choice matches what is ticked: it turns green (framed, underlined); the others dark red.
@@ -150,7 +150,7 @@ function rows() {
     for (const c of list) {
       const row = document.createElement("div"); row.className = "row";
       const lab = document.createElement("label"), cb = document.createElement("input");
-      cb.type = "checkbox"; cb.id = "c_" + c.id; cb.disabled = c.required || (!usable() && (c.id == "gpu" || c.id == "asr"));
+      cb.type = "checkbox"; cb.id = "c_" + c.id; cb.disabled = c.required || (!usable() && needsCard(c.id));
       cb.onchange = () => { chosen[c.id] = cb.checked; replan(); };
       const d = document.createElement("span"); d.className = "d"; d.textContent = c.detail;
       lab.append(cb, " " + c.name, d);
@@ -164,14 +164,15 @@ function rows() {
     let mb = c.diskMB, extra = "";
     if (c.id == "asr" && !chosen.gpu && !libs.installed) extra = " + " + gb(libs.diskMB) + " PyTorch";
     if (c.id == "gpu" && libs.installed) mb -= libs.diskMB;
-    const on = c.required || (!!chosen[c.id] && (usable() || (c.id != "gpu" && c.id != "asr")));
+    const on = c.required || (!!chosen[c.id] && (usable() || !needsCard(c.id)));
     $("c_" + c.id).checked = on;
     $("c_" + c.id).closest(".row").className = "row " + (on || c.installed ? "on" : "off");
     $("s_" + c.id).innerHTML = c.installed ? '<span class="tag">installed</span>' : "";
-    if (!c.installed) $("s_" + c.id).textContent = !usable() && (c.id == "gpu" || c.id == "asr") ? "not available" : "about " + gb(mb) + extra;
+    if (!c.installed) $("s_" + c.id).textContent = !usable() && needsCard(c.id) ? "not available" : "about " + gb(mb) + extra;
   }
 }
 const usable = () => !hw || hw.gpuUsable !== false;
+const needsCard = id => id == "gpu" || id == "asr" || id == "mlx";
 const cpuOn = list => chosen.cpu || list.some(c => c.id == "cpu" && c.installed);
 let vbuilt = "";
 function voices(list) {
@@ -201,9 +202,9 @@ function voices(list) {
   for (const v of voiceList) { const cb = $("v_" + v.name); cb.checked = on && !!vchosen[v.name]; cb.disabled = !on; }
   $("vnote").textContent = on ? "Unticking a voice that setup made earlier removes it, unless you changed or renamed it." : "Needs the processor engine: tick it above to choose sample voices.";
 }
-$("pAll").onclick = e => { e.preventDefault(); if (!usable()) return; Object.assign(chosen, {cpu: true, gpu: true, asr: true}); replan(); };
-$("pCpu").onclick = e => { e.preventDefault(); Object.assign(chosen, {cpu: true, gpu: false, asr: false}); replan(); };
-$("pSb").onclick = e => { e.preventDefault(); Object.assign(chosen, {cpu: false, gpu: false, asr: false}); replan(); };
+$("pAll").onclick = e => { e.preventDefault(); if (!usable()) return; Object.assign(chosen, {cpu: true, gpu: true, asr: true, mlx: !!$("c_mlx")}); replan(); };
+$("pCpu").onclick = e => { e.preventDefault(); Object.assign(chosen, {cpu: true, gpu: false, asr: false, mlx: false}); replan(); };
+$("pSb").onclick = e => { e.preventDefault(); Object.assign(chosen, {cpu: false, gpu: false, asr: false, mlx: false}); replan(); };
 async function start() {
   wantLaunch = $("launch").checked;
   const r = await post("/start", {accepted: $("lic").hidden ? true : $("ok").checked, desktop: $("desktop").checked, autostart: $("auto").checked,
@@ -213,7 +214,19 @@ async function start() {
 }
 $("go").onclick = $("retry").onclick = start;
 $("open").onclick = $("open2").onclick = () => post("/launch");
-$("close").onclick = $("close2").onclick = () => post("/quit");
+let finishedPage = false;
+// Close: setup ends. A browser tab that setup did not open itself cannot be closed by the page, so the page says so.
+function closePage() {
+  finishedPage = true;
+  post("/quit");
+  document.body.textContent = "";
+  const p = document.createElement("p");
+  p.style.cssText = "font:16px system-ui,sans-serif;margin:40px";
+  p.textContent = "Setup is closed. You can close this tab now.";
+  document.body.append(p);
+  try { window.close(); } catch (e) {}
+}
+$("close").onclick = $("close2").onclick = closePage;
 const copyLog = async () => {
   const text = $("log").textContent;
   try { await navigator.clipboard.writeText(text); }
@@ -230,6 +243,7 @@ $("rm").onclick = async () => {
   await post("/uninstall", {deleteVoices: $("vox").checked});
 };
 async function poll() {
+  if (finishedPage) return;
   try {
     const s = await (await fetch("/state?from=" + next)).json();
     $("dir").textContent = s.dir;
@@ -244,18 +258,19 @@ async function poll() {
       const ng = $("nogpu");
       if (!hw.gpuUsable) {
         ng.hidden = false;
-        ng.textContent = hw.gpuFound ? "Your graphics card cannot be used: " + hw.gpuName + "." : (hw.os === "darwin" ? "This Mac has no Apple Silicon chip." : "No NVIDIA graphics card was found.");
+        ng.textContent = hw.refusal || (hw.os === "darwin" ? "This Mac has no Apple Silicon chip." : "No supported graphics card was found.");
         const sub = document.createElement("span");
-        sub.textContent = "The graphics card engine needs an NVIDIA GTX 16 series, RTX 20 series or newer card with 6 GB video memory (GTX 16 series works but is very slow and not recommended). Setup continues with the processor engine only: built-in voices, no voice cloning, no transcription. Nothing that only the graphics card engine needs is downloaded." + (hw.gpuFound ? "" : " If you do have an NVIDIA card, install or update its driver and run Setup again.");
+        sub.textContent = "The graphics card engine needs an NVIDIA RTX card (or an NVIDIA data-centre card of the Ampere generation or newer) or an Intel Arc A770, A750, A580 or B-series card. Setup continues with the processor engine only: built-in voices, no voice cloning, no transcription. Nothing that only the graphics card engine needs is downloaded." + (hw.gpuFound ? "" : " If you do have such a card, install or update its driver and run Setup again.");
         ng.append(sub);
       } else {
-        $("gpunote").textContent = (hw.os === "darwin" ? "Mac: " : "NVIDIA graphics card: ") + hw.gpuName + ".";
+        $("gpunote").textContent = (hw.os === "darwin" ? "Mac: " : (hw.vendor || "NVIDIA") + " graphics card: ") + hw.gpuName + ".";
         const ic = document.createElement("span"); ic.className = "i"; ic.textContent = "i"; ic.title = hw.info; $("gpunote").append(ic);
       }
     }
     if (!vgot && s.voices) { vgot = true; voiceList = s.voices; for (const v of voiceList) vchosen[v.name] = v.selected; }
     const cj = JSON.stringify(s.components);
-    if (cj !== comp) { comp = cj; replan(); }
+    if (cj !== comp) { if (!comp) chosen.mlx = s.components.some(c => c.id == "mlx"); comp = cj; replan(); }   // MLX is ticked by Mac users from the start
+
     if (!accessShown) {
       accessShown = true;
       for (const a of s.access) { const li = document.createElement("li"); li.textContent = a.program + ": " + a.hosts.concat(a.also || []).join(", "); $("access").appendChild(li); }

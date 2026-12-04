@@ -150,7 +150,7 @@ func TestVoicesModelsInfo(t *testing.T) {
 	e.addVoice(t, "Anna")
 	os.WriteFile(filepath.Join(e.voices, "NoText.wav"), makeWAV(4), 0o644) // dropped in by hand, no transcript
 	get := func(p string) map[string]interface{} {
-		resp, err := http.Get(e.srv.URL + p)
+		resp, err := e.authGet(p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +167,7 @@ func TestVoicesModelsInfo(t *testing.T) {
 		t.Fatalf("models: %v", d)
 	}
 	info := get("/info")
-	if info["protocol"].(float64) != 2 || info["ok"] != true {
+	if info["protocol"].(float64) != 4 || info["ok"] != true || info["kind"] != "simplevoice" {
 		t.Fatalf("info: %v", info)
 	}
 	resp, b := e.speak(t, `{"input":"hi","voice":"NoText"}`, nil)
@@ -215,21 +215,24 @@ func TestSpeechRefusals(t *testing.T) {
 	}
 }
 
-func TestExtensionProxyPath(t *testing.T) {
-	// The extension's test buttons and the OBS page can go through /tts to the relay itself.
+func TestOldSpeechProxyIsGone(t *testing.T) {
 	e := newEnv(t)
-	e.addVoice(t, "Anna")
-	e.waitReady(t)
-	body, _ := json.Marshal(map[string]interface{}{"endpoint": e.srv.URL + "/v1/audio/speech",
-		"body": map[string]interface{}{"model": "tts-1-hd", "input": "hello there", "voice": "Anna", "response_format": "wav"}})
+	body, _ := json.Marshal(map[string]interface{}{"endpoint": e.srv.URL + "/v1/audio/speech", "body": map[string]interface{}{"input": "hi"}})
 	resp, err := http.Post(e.srv.URL+"/tts?id=testid1234567890", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := io.ReadAll(resp.Body)
-	if _, err := wavSeconds(b); resp.StatusCode != 200 || err != nil {
-		t.Fatalf("%d %v %s", resp.StatusCode, err, b[:min(80, len(b))])
+	resp.Body.Close()
+	if resp.StatusCode != 404 {
+		t.Fatalf("/tts must be gone: %d", resp.StatusCode)
 	}
+}
+
+// authGet is a GET with the pairing secret, as the extension makes it.
+func (e *env) authGet(path string) (*http.Response, error) {
+	req, _ := http.NewRequest("GET", e.srv.URL+path, nil)
+	req.Header.Set("Authorization", "Bearer "+e.r.pairSecret())
+	return http.DefaultClient.Do(req)
 }
 
 func TestParallelRequestsAreServed(t *testing.T) {
@@ -660,7 +663,7 @@ func (e *env) status(t *testing.T) map[string]interface{} {
 
 func (e *env) voiceIDs(t *testing.T) []string {
 	t.Helper()
-	resp, err := http.Get(e.srv.URL + "/v1/audio/voices")
+	resp, err := e.authGet("/v1/audio/voices")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1266,7 +1269,7 @@ func TestPanelHasGenerateAndPlayAndCollapsibleVoices(t *testing.T) {
 	resp, _ := http.Get(e.srv.URL + "/")
 	b, _ := io.ReadAll(resp.Body)
 	page := string(b)
-	for _, want := range []string{`<h1>SimpleVoice OBS</h1>`, `id="gen"`, `>Generate<`, `id="go"`, `id="save"`, `<details id="vdet">`} {
+	for _, want := range []string{`<h1>SimpleVoice OBS <span class="small" style="font-weight:400">Version ` + version + `</span></h1>`, `id="gen"`, `>Generate<`, `id="go"`, `id="save"`, `<details id="vdet">`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("panel lacks %s", want)
 		}
@@ -1371,50 +1374,29 @@ func TestEndingMarkOnlyOnTheGraphicsCardEngine(t *testing.T) {
 	}
 }
 
-func TestVoiceListTellsTheSlowestSpeed(t *testing.T) {
-	read := func(e *env) map[string]float64 {
-		t.Helper()
-		resp, err := http.Get(e.srv.URL + "/v1/audio/voices")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		var m struct {
-			Voices []struct {
-				ID       string
-				MinSpeed *float64 `json:"min_speed"`
-			}
-		}
-		json.NewDecoder(resp.Body).Decode(&m)
-		out := map[string]float64{}
-		for _, v := range m.Voices {
-			if v.MinSpeed == nil {
-				t.Fatalf("voice %s has no min_speed", v.ID)
-			}
-			out[v.ID] = *v.MinSpeed
-		}
-		return out
+func TestVoiceListNeedsTheSecretAndHasNoSpeedLimit(t *testing.T) {
+	e := newEnv(t)
+	e.addVoice(t, "Anna")
+	resp, err := http.Get(e.srv.URL + "/v1/audio/voices")
+	if err != nil {
+		t.Fatal(err)
 	}
-	gpu := newEnv(t)
-	gpu.addVoice(t, "Anna")  // imported
-	gpu.addVoice(t, "Heart") // a sample voice
-	gpu.waitReady(t)
-	got := read(gpu)
-	if got["Anna"] != 0.8 || got["Heart"] != 0.5 || len(got) != 2 {
-		t.Fatalf("graphics card engine: %v", got)
+	resp.Body.Close()
+	if resp.StatusCode != 401 {
+		t.Fatalf("voice list without the secret: %d", resp.StatusCode)
 	}
-	cpu := newEnvMode(t, "cpu")
-	cpu.waitReady(t)
-	for id, v := range read(cpu) {
-		if v != 0.5 {
-			t.Fatalf("built-in voice %s: %v", id, v)
+	resp, _ = e.authGet("/v1/audio/voices")
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || strings.Contains(string(raw), "min_speed") || !strings.Contains(string(raw), "Anna") {
+		t.Fatalf("voice list with the secret: %d %s", resp.StatusCode, raw)
+	}
+	for _, p := range []string{"/v1/models", "/v1/soundbites"} {
+		r2, _ := http.Get(e.srv.URL + p)
+		r2.Body.Close()
+		if r2.StatusCode != 401 {
+			t.Errorf("%s without the secret: %d", p, r2.StatusCode)
 		}
-	}
-	// what the list says is what speech() does
-	resp, b := gpu.speak(t, `{"input":"This is a sentence of some length.","voice":"anna","speed":0.5}`, nil)
-	resp2, b2 := gpu.speak(t, `{"input":"This is a sentence of some length.","voice":"anna","speed":0.8}`, nil)
-	if resp.StatusCode != 200 || resp2.StatusCode != 200 || len(b) != len(b2) {
-		t.Fatalf("an imported voice asked for 0.5 is made at 0.8: %d vs %d bytes", len(b), len(b2))
 	}
 }
 
@@ -1428,6 +1410,135 @@ func TestEngineSoundbitesOnlyMessage(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	st := eng.status()
 	if st.State != "missing" || !strings.Contains(st.Msg, "Soundbites only") {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestMlxEngineGetsItsOwnFolderAndSettings(t *testing.T) {
+	for mode, want := range map[string]string{"mlx": "fake-mlx"} {
+		e := newEnvMode(t, mode)
+		e.waitReady(t)
+		st := e.r.eng.status()
+		if st.Kind != "gpu" || st.Device != want {
+			t.Fatalf("%s: %+v", mode, st)
+		}
+		if !strings.Contains(strings.Join(st.Log, "\n"), "Apple GPU through MLX engine") {
+			t.Fatalf("%s log: %v", mode, st.Log)
+		}
+	}
+	for _, gone := range []string{"nonsense", "omnicpu", "lux", "qwen3", "neutts"} {
+		if newEngine(engineCfg{}).setMode(gone) {
+			t.Fatalf("the engine choice %q must be refused", gone)
+		}
+	}
+}
+
+// ---- MLX is the default on a Mac with an Apple chip, the regular engine stays available ------------------------
+
+// newMacEnv is newEnvMode on a pretend Apple-chip Mac; withMLX creates the folders Setup makes for the MLX engine.
+func newMacEnv(t *testing.T, mode string, withMLX bool) *env {
+	t.Helper()
+	old := mlxPlatform
+	mlxPlatform = func() bool { return true }
+	t.Cleanup(func() { mlxPlatform = old })
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed")
+	}
+	t.Setenv("OMNIVOICE_FAKE", "1")
+	dir := t.TempDir()
+	model := filepath.Join(dir, "engine", "model")
+	os.MkdirAll(model, 0o755)
+	if withMLX {
+		os.MkdirAll(filepath.Join(dir, "extra", "mlx", "site"), 0o755)
+		os.MkdirAll(filepath.Join(dir, "extra", "hf"), 0o755)
+	}
+	vdir := filepath.Join(dir, "voices")
+	os.MkdirAll(vdir, 0o755)
+	script := filepath.Join(dir, "worker.py")
+	os.WriteFile(script, workerPy, 0o644)
+	kok := filepath.Join(dir, "kokoro")
+	os.MkdirAll(kok, 0o755)
+	eng := newEngine(engineCfg{python: py, model: model, kokoro: kok, script: script, steps: 16, startWait: 20 * time.Second})
+	eng.setMode(mode)
+	r := newRelay(eng, voiceStore{dir: vdir})
+	r.ffmpeg = findFFmpeg(dir, "")
+	r.drafts = filepath.Join(dir, "drafts")
+	r.sounds = newSoundbites(filepath.Join(dir, "soundbites"))
+	r.pairFile = filepath.Join(dir, "pairing-secret.txt")
+	eng.start()
+	srv := httptest.NewServer(r)
+	t.Cleanup(func() { srv.Close(); eng.stop() })
+	return &env{srv, r, vdir}
+}
+
+func TestMacAutomaticUsesMLXWhenInstalled(t *testing.T) {
+	e := newMacEnv(t, "auto", true)
+	e.waitReady(t)
+	st := e.r.eng.status()
+	if st.Mode != "auto" || st.Kind != "gpu" || st.Device != "fake-mlx" || st.Note != "" {
+		t.Fatalf("%+v", st)
+	}
+	if !strings.Contains(strings.Join(st.Log, "\n"), "Apple GPU through MLX engine") {
+		t.Fatalf("log: %v", st.Log)
+	}
+}
+
+func TestMacAutomaticWithoutMLXKeepsTheRegularEngine(t *testing.T) {
+	e := newMacEnv(t, "auto", false)
+	e.waitReady(t)
+	if st := e.r.eng.status(); st.Device != "fake" || st.Note != "" {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestOtherComputersNeverUseMLXInAutomaticMode(t *testing.T) {
+	// the folders exist (copied from a Mac, say) but this is not an Apple-chip Mac
+	e := newMacEnv(t, "auto", true)
+	e.waitReady(t)
+	mlxPlatform = func() bool { return false }
+	e.r.eng.setMode("auto")
+	e.r.eng.stopWorker()
+	for i := 0; i < 100; i++ {
+		if st := e.r.eng.status(); st.State == "ready" && st.Device == "fake" {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("%+v", e.r.eng.status())
+}
+
+func TestRegularEngineStaysSelectableOnAMac(t *testing.T) {
+	e := newMacEnv(t, "gpu", true)
+	e.waitReady(t)
+	if st := e.r.eng.status(); st.Device != "fake" || st.Mode != "gpu" {
+		t.Fatalf("the regular engine was chosen but this ran: %+v", st)
+	}
+}
+
+func TestMacAutomaticFallsBackToTheRegularEngineWhenMLXFails(t *testing.T) {
+	t.Setenv("OMNIVOICE_FAKE_MLXFAIL", "1")
+	e := newMacEnv(t, "auto", true)
+	e.waitReady(t)
+	st := e.r.eng.status()
+	if st.Kind != "gpu" || st.Device != "fake" || st.Mode != "auto" {
+		t.Fatalf("%+v", st)
+	}
+	if !strings.Contains(st.Note, "mlx_audio") || !strings.Contains(st.Note, "regular graphics card engine") {
+		t.Fatalf("the user is told why: %q", st.Note)
+	}
+	if resp, b := e.speak(t, `{"input":"hello","voice":"x"}`, nil); resp.StatusCode == 503 {
+		t.Fatalf("%d %s", resp.StatusCode, b)
+	}
+}
+
+func TestChosenMLXShowsItsOwnErrorAndDoesNotFallBack(t *testing.T) {
+	t.Setenv("OMNIVOICE_FAKE_MLXFAIL", "1")
+	e := newMacEnv(t, "mlx", true)
+	for i := 0; i < 100 && e.r.eng.status().State != "error"; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if st := e.r.eng.status(); st.State != "error" || !strings.Contains(st.Msg, "mlx_audio") {
 		t.Fatalf("%+v", st)
 	}
 }

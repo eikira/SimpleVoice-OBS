@@ -86,7 +86,7 @@ func TestSoundbitesEndToEndOrderAndWaiting(t *testing.T) {
 	if code, m := e.sbAdd(t, "choppa", constWAV(2, 20000), "1", true); code != 200 {
 		t.Fatalf("add: %d %v", code, m)
 	}
-	resp, _ := http.Get(e.srv.URL + "/v1/soundbites")
+	resp, _ := e.authGet("/v1/soundbites")
 	var l struct{ Soundbites []sbEntry }
 	json.NewDecoder(resp.Body).Decode(&l)
 	resp.Body.Close()

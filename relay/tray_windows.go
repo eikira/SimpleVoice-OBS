@@ -351,7 +351,7 @@ func runUI(r *relay, cfg config) {
 			}
 			pAppendMenu.Call(m, flags, id, p)
 		}
-		add(mfString|mfGrayed|mfDisabled, 100, "SimpleVoice OBS Relay "+version+" - engine: "+r.eng.status().State)
+		add(mfString|mfGrayed|mfDisabled, 100, "SimpleVoice OBS Relay Version "+version+" - engine: "+r.eng.status().State)
 		add(mfString, idOpen, "Open control panel (voices, test)")
 		add(mfString, idDir, "Open voices folder")
 		add(mfString, idLog, "Show log")

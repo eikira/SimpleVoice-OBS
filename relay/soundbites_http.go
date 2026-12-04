@@ -4,7 +4,6 @@
 package main
 
 import (
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"hash/crc32"
@@ -179,19 +178,31 @@ func (r *relay) savePair(s string) string {
 	return s
 }
 
-// paired checks the "Authorization: Bearer <secret>" header. A wrong secret is answered slowly.
+// paired checks the pairing secret of a call under /v1/ (see authorize in sign.go: a signature, or the plain
+// secret from this computer only). A wrong secret is answered slowly.
 func (r *relay) paired(w http.ResponseWriter, req *http.Request) bool {
 	if !guard(w, req) {
 		return false
 	}
-	got, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
-	want := r.pairSecret()
-	if !ok || want == "" || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(got)), []byte(want)) != 1 {
-		time.Sleep(500 * time.Millisecond)
-		speechError(w, 401, "The pairing secret is missing or wrong. Copy it again from the SimpleVoice OBS panel.")
-		return false
+	return r.checkSecret(w, req, writeJSONNoCORS)
+}
+
+// pairedRelay is the secret check for the calls that are not under /v1/ (send, status, timing): the same check,
+// without the browser-origin rules that /v1/ has.
+func (r *relay) pairedRelay(w http.ResponseWriter, req *http.Request) bool {
+	return r.checkSecret(w, req, writeJSON)
+}
+
+func (r *relay) checkSecret(w http.ResponseWriter, req *http.Request, write func(http.ResponseWriter, int, interface{})) bool {
+	res := authorize(w, req, r.pairSecret(), "the SimpleVoice OBS panel")
+	if res.OK {
+		return true
 	}
-	return true
+	if res.Slow {
+		time.Sleep(500 * time.Millisecond)
+	}
+	write(w, 401, authBody(res))
+	return false
 }
 
 // pairInfo is what the control panel shows: the secret, and the pairing code that carries the secret and the

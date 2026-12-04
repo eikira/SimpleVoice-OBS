@@ -19,15 +19,19 @@ details.addbox{margin:4px 0}details.addbox>summary{cursor:pointer;font-weight:60
 details.info{margin:4px 0}details.info>summary{cursor:pointer;font-size:12px;opacity:.7;list-style:none;width:max-content}details.info>summary::-webkit-details-marker{display:none}details.info>summary::before{content:"\25B8  "}details.info[open]>summary::before{content:"\25BE  "}details.info>.lines{font-size:13px;opacity:.75;margin:4px 0 0 14px;padding-left:10px;border-left:2px solid var(--b,#888)}.lines>div,.plain>div{margin:2px 0}.plain{font-size:13px;opacity:.75;margin:4px 0}
 pre{max-height:180px;overflow:auto;font-size:12px;white-space:pre-wrap}
 </style></head><body>
-<h1>SimpleVoice OBS</h1>
+<h1>SimpleVoice OBS <span class="small" style="font-weight:400">Version {{VERSION}}</span></h1>
 <div class="small">Free and open source (GPL-3.0). Voice model: OmniVoice, for non-commercial use.</div>
 
-<h2>Pairing</h2>
+<h2>Pairing with the extension</h2>
 <div class="card">
 <div class="row" style="margin-top:6px"><b style="min-width:7em">Secret</b><code id="pairsec" class="grow">...</code><button id="paircopy">Copy</button><button id="pairnew">New secret</button></div>
 <div class="row" style="margin-top:6px"><b style="min-width:7em">Pairing code</b><code id="paircode" class="grow" style="word-break:break-all;font-size:11px">...</code><button id="paircodecopy">Copy</button></div>
 <div class="small warn" id="pairlocal" style="margin-top:6px"></div>
-<details class="info"><summary>Info</summary><div class="lines"><div>The <b>secret</b> alone lets the extension add, play, rename and remove soundbites, and add voices.</div><div>The <b>pairing code</b> holds the secret and this relay's address. Paste it into the extension and click Connect: it sets the address, selects SimpleVoice OBS and loads the voices and soundbites.</div><div>Anyone who has the secret or the code can do that, so keep them to yourself.</div><div><b>New secret</b> replaces both: the old ones stop working.</div></div></details>
+<div class="small" id="extline" style="margin-top:6px"></div>
+<div class="plain" style="margin-top:8px">In the <b>VoiceStudio+SimpleVoice OBS Connector</b> extension, open Settings, paste the pairing code (or the secret) under <b>Pairing with Speechrelay</b> and click <b>Connect</b>. Then copy the OBS Browser Source URL from the extension into OBS.</div>
+<div class="plain">Relay address: <code id="addr"></code></div>
+<div class="plain" id="fwlinux" style="display:none"><b>Linux:</b> to use this relay from another computer, allow its port in the firewall: <code>sudo ufw allow from 192.168.0.0/16 to any port 8787 proto tcp</code> (your network range and port).</div>
+<details class="info"><summary>Info</summary><div class="lines"><div>The code holds the secret and this relay's address. Anyone who has either can use this relay, so keep them private. <b>New secret</b> replaces both. The OBS page needs only its ID.</div><div>Extension or OBS on <b>another computer</b>? Choose the network address on the <a href="/network" target="_blank">Listening address</a> page: your real home or office network, not a VPN. This control panel stays on this computer.</div></div></details>
 </div>
 
 <h2>Engine</h2>
@@ -36,9 +40,10 @@ pre{max-height:180px;overflow:auto;font-size:12px;white-space:pre-wrap}
 <div class="small warn" id="enote"></div>
 <div class="row" style="margin-top:8px"><label for="mode"><b>Engine</b></label>
 <select id="mode" class="grow">
-<option value="auto">Automatic: graphics card if there is one, otherwise processor</option>
-<option value="gpu">Graphics card (NVIDIA, or Apple GPU on a Mac): best quality, can clone voices</option>
-<option value="cpu">Processor only: works on any PC, built-in voices only</option></select>
+<option value="auto">Automatic: MLX on a Mac (if installed), else graphics card, else processor</option>
+<option value="gpu">Graphics card (NVIDIA, Intel Arc, or the regular Apple GPU engine on a Mac): clones voices</option>
+<option value="cpu">Processor only: works on any PC, built-in voices only</option>
+<option value="mlx">Mac: Apple GPU through MLX (faster; installed by Setup)</option></select>
 <button id="apply">Apply and restart</button></div>
 <div class="row" style="margin-top:8px"><label for="quality"><b>Voice quality</b></label>
 <select id="quality" class="grow">
@@ -51,12 +56,6 @@ pre{max-height:180px;overflow:auto;font-size:12px;white-space:pre-wrap}
 <div class="small" id="asr" style="margin-top:6px"></div>
 <details><summary class="small">Engine log</summary><pre id="log"></pre>
 <button id="copylog" class="small">Copy log</button></details></div>
-
-<h2>Connect the extension</h2>
-<div class="card" id="fwlinux" style="display:none"><b>Linux:</b> to use this relay from another computer, allow its port in the firewall: <code>sudo ufw allow from 192.168.0.0/16 to any port 8787 proto tcp</code> (your network range and port). The <b>Network</b> page has more.</div>
-<div class="card"><div class="plain">In the <b>VoiceStudio+SimpleVoice OBS Connector</b> extension open Settings, paste the pairing code (or the secret) from the Pairing section above into the first line and click <b>Connect</b>. It selects SimpleVoice OBS and loads the voices and soundbites.</div>
-<div class="plain">Relay address: <code id="addr"></code></div>
-<details class="info"><summary>Info</summary><div class="lines"><div>Extension 0.3.2 or newer. Then copy the OBS Browser Source URL from the extension into OBS as before.</div><div>OBS or the extension on <b>another computer</b>? Choose the network address on the <a href="/network" target="_blank">Listening address</a> page.</div><div>Pick your real home or office network, not a VPN. This control panel stays on this computer.</div></div></details></div>
 
 <h2>Voices</h2>
 <details id="vdet"><summary id="vsum" class="small">Voices</summary><div id="voices"></div></details>
@@ -109,6 +108,7 @@ pre{max-height:180px;overflow:auto;font-size:12px;white-space:pre-wrap}
 <audio id="sbau" hidden></audio></div>
 
 <script>
+if(!/mac/i.test(navigator.platform||navigator.userAgent)){var mo=document.querySelector('#mode option[value=mlx]');if(mo)mo.remove();var ao=document.querySelector('#mode option[value=auto]');if(ao)ao.textContent='Automatic: graphics card if there is one, otherwise processor';var go=document.querySelector('#mode option[value=gpu]');if(go)go.textContent='Graphics card (NVIDIA or Intel Arc): best quality, can clone voices';}
 if(/linux/i.test(navigator.platform||navigator.userAgent)&&!/android/i.test(navigator.userAgent)){var fl=document.getElementById('fwlinux');if(fl)fl.style.display='';}
 const $=id=>document.getElementById(id),H={'X-Relay-Panel':'1'},J=o=>JSON.stringify(o);
 let S=null;
@@ -137,7 +137,7 @@ let S=null;
    catch(e){m.textContent='It did not work.';m.className='small warn'}finally{b.disabled=false}};
   const copyText=async(id,btn)=>{try{await navigator.clipboard.writeText($(id).textContent);btn.textContent='Copied'}catch{const r=document.createRange();r.selectNodeContents($(id));getSelection().removeAllRanges();getSelection().addRange(r)}setTimeout(()=>btn.textContent='Copy',1500)};
   const pairLoad=async(path,method)=>{try{const j=await (await fetch(path,{method:method,headers:H})).json();$('pairsec').textContent=j.secret||'not available';$('paircode').textContent=j.code||'not available';
-   $('pairlocal').textContent=j.local?'The relay listens only on this PC ('+j.address+'), so the pairing code works on this PC only. To use it from another computer, choose the network address first (Listening address page).':''}catch{$('pairsec').textContent='not available';$('paircode').textContent='not available'}};
+   $('pairlocal').textContent=j.local?'The relay listens only on this PC ('+j.address+'), so the pairing code works on this PC only. To use it from another computer, choose the network address first (Listening address page).':'Listening on the network ('+j.address+'). Anyone on this network can read the traffic. Use only on a network you trust.'}catch{$('pairsec').textContent='not available';$('paircode').textContent='not available'}};
   $('paircopy').onclick=()=>copyText('pairsec',$('paircopy'));
   $('paircodecopy').onclick=()=>copyText('paircode',$('paircodecopy'));
   $('pairnew').onclick=()=>{if(confirm('Make a new secret? Every extension that has the old secret or pairing code will have to be given the new one.'))pairLoad('/api/pair/new','POST')};
@@ -152,7 +152,9 @@ async function refresh(){
   $('msg').textContent=e.message+(e.device?' ('+e.device+')':'');$('log').textContent=e.log.length?e.log.join('\n'):'No messages yet. Messages appear here while the engine starts and when something goes wrong.';$('dir').textContent=s.voicesDir;
   $('enote').textContent=e.note||'';
   if(document.activeElement!==$('mode'))$('mode').value=e.mode;
-  S=s;{const lg=$('lang');if(!lg.options.length)for(const l of s.languages)lg.append(new Option(l.Name,l.Code));if(document.activeElement!==lg)lg.value=s.language||'';
+  S=s;{const x=$('extline'),vo=v=>v.split('.').map(Number),older=(a,b)=>{const p=vo(a),q=vo(b);for(let i=0;i<Math.max(p.length,q.length);i++){const d=(p[i]||0)-(q[i]||0);if(d)return d<0}return false};
+   if(!s.extension){x.textContent='';x.className='small'}else if(older(s.extension,s.minExtension)){x.textContent='Extension '+s.extension+': update the extension (this version needs '+s.minExtension+' or newer).';x.className='small warn'}else{x.textContent='Extension '+s.extension+' is connected.';x.className='small'}}
+  {const lg=$('lang');if(!lg.options.length)for(const l of s.languages)lg.append(new Option(l.Name,l.Code));if(document.activeElement!==lg)lg.value=s.language||'';
   const nb=$('numbers');if(document.activeElement!==nb)nb.checked=!!s.numbers;
   const off=e.kind=='cpu';for(const id of ['quality','lang','numbers']){$(id).disabled=off;$(id).closest('.row').classList.toggle('off',off)}
   $('optnote').textContent=off?'The processor engine is running. These options only apply to the graphics card engine.':'These apply to the graphics card engine, from the next sentence.';

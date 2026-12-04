@@ -86,7 +86,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /state", s.guard(s.handleState))
 	mux.HandleFunc("GET /plan", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		sel := selection{CPU: q.Get("cpu") == "1", GPU: q.Get("gpu") == "1", ASR: q.Get("asr") == "1"}
+		sel := selection{CPU: q.Get("cpu") == "1", GPU: q.Get("gpu") == "1", ASR: q.Get("asr") == "1", MLX: q.Get("mlx") == "1" && isMac}
 		disk, load := s.plan(sel)
 		json.NewEncoder(w).Encode(map[string]int{"diskMB": disk, "downloadMB": load})
 	}))
@@ -171,7 +171,7 @@ func (s *server) handleStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Please tick the box first.", http.StatusBadRequest)
 		return
 	}
-	sel := selection{CPU: true, GPU: true, ASR: true} // no list sent: everything
+	sel := selection{CPU: true, GPU: true, ASR: true, MLX: isMac} // no list sent: everything (on a Mac with MLX)
 	if body.Components != nil {
 		sel = selection{}
 	}
@@ -184,10 +184,12 @@ func (s *server) handleStart(w http.ResponseWriter, r *http.Request) {
 			sel.GPU = true
 		case "asr":
 			sel.ASR = true
+		case "mlx":
+			sel.MLX = isMac
 		}
 	}
 	if s.hw != nil && !s.hw().Usable { // no card this build can use: nothing that only the graphics card engine needs
-		sel.GPU, sel.ASR = false, false
+		sel.GPU, sel.ASR, sel.MLX = false, false, false
 	}
 	// No engine ticked is allowed: that is the "soundbites only" install (relay, Python, ffmpeg).
 	s.setSel(sel)
@@ -312,6 +314,7 @@ func main() {
 	}
 	inst := newInstaller(*dir, s.logf)
 	inst.proxy = newProxy(inst.client, s.logf)
+	inst.resourcesURL = resourcesURL
 	s.run, s.uninstall, s.access = inst.run, inst.uninstall, inst.needs
 	s.present = func() bool { return inst.installed(true) }
 	s.setOpts = func(o options) { inst.opts = o }
@@ -319,11 +322,8 @@ func main() {
 	s.setSel = func(v selection) { inst.sel = &v }
 	s.plan = inst.planned
 	s.voices = inst.voiceList
-	var hwOnce sync.Once
-	var gpu hardware
 	s.hw = func() hardware {
-		hwOnce.Do(func() { gpu = detectGPU() })
-		h := gpu
+		h := currentGPU()
 		h.FreeMB = freeMB(*dir)
 		return h
 	}
@@ -339,6 +339,7 @@ func main() {
 	profile, _ := os.MkdirTemp("", profileName)
 	s.pres = newPresence(nil)
 	window := appWindow("http://"+s.host+"/", profile)
+	go setMacTerminalHidden(true) // macOS: the Terminal window it runs in is minimised, the page does the talking
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	var waiting bool
@@ -377,8 +378,14 @@ wait:
 	os.RemoveAll(profile)
 	s.mu.Lock()
 	removed := s.mode == "uninstall" && s.state == "done"
+	finished := s.state == "done"
 	s.mu.Unlock()
 	if removed {
 		selfDelete(*dir)
+	}
+	if finished { // macOS: the setup tab and the Terminal window it ran in (best effort; nothing on failure)
+		closeMacWindows(s.host)
+	} else {
+		setMacTerminalHidden(false) // not finished: the Terminal text is what the person needs to read
 	}
 }

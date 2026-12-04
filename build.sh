@@ -6,5 +6,6 @@ cd "$(dirname "$0")"
 mkdir -p dist setup/payload
 (cd relay && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../setup/payload/SimpleVoiceOBSRelay.exe .)
 cp relay/worker.py LICENSE THIRD-PARTY-NOTICES.txt setup/payload/
-(cd setup && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../dist/SimpleVoice-OBS-Setup.exe .)
-ls -la dist/SimpleVoice-OBS-Setup.exe
+OUT=SimpleVoice-OBS-Setup.exe
+(cd setup && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o ../dist/$OUT .)
+ls -la dist/$OUT

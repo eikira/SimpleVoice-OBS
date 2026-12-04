@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -64,6 +65,7 @@ func guard(w http.ResponseWriter, req *http.Request) bool {
 		h.Set("Vary", "Origin")
 		h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		h.Set("Access-Control-Expose-Headers", "X-Relay-Recv, X-Relay-Done, X-Relay-Speech")
 	}
 	return true
 }
@@ -114,19 +116,6 @@ func isSampleVoice(wavPath string) bool {
 	return false
 }
 
-// minBuiltinSpeed is the slowest speed of the built-in and sample voices (the range of the extension and the panel).
-const minBuiltinSpeed = 0.5
-
-// minSpeedOf is the slowest speed a voice can take, reported to the extension in the voice list. It is
-// the same rule speech() applies: imported voices (not sample voices, only on the graphics card engine)
-// cannot go below minCloneSpeed; built-in voices and sample voices go down to minBuiltinSpeed.
-func (r *relay) minSpeedOf(name string) float64 {
-	if r.eng.kindNow() == "cpu" || isSampleVoice(name) {
-		return minBuiltinSpeed
-	}
-	return minCloneSpeed
-}
-
 // endingMark is added to the end of a text that ends in a letter or a digit, on the graphics card engine only.
 // Without any ending the model tends to swallow the last word ("ever" came out as "e..."). A comma was chosen
 // over a full stop because it does not end the sentence. One place to change it.
@@ -156,14 +145,23 @@ func (r *relay) v1(w http.ResponseWriter, req *http.Request) {
 	}
 	switch {
 	case req.Method == http.MethodGet && req.URL.Path == "/v1/models":
+		if !r.paired(w, req) {
+			return
+		}
 		writeJSONNoCORS(w, 200, map[string]interface{}{"object": "list", "data": []map[string]string{{"id": "omnivoice", "object": "model"}}})
 	case req.Method == http.MethodGet && req.URL.Path == "/v1/audio/voices":
+		if !r.paired(w, req) {
+			return
+		}
 		vs := []map[string]interface{}{}
 		for _, n := range r.speakable() {
-			vs = append(vs, map[string]interface{}{"id": n, "name": n, "min_speed": r.minSpeedOf(n)})
+			vs = append(vs, map[string]interface{}{"id": n, "name": n})
 		}
 		writeJSONNoCORS(w, 200, map[string]interface{}{"voices": vs})
 	case req.Method == http.MethodGet && req.URL.Path == "/v1/soundbites":
+		if !r.paired(w, req) {
+			return
+		}
 		list := []sbEntry{}
 		if r.sounds != nil {
 			list = r.sounds.entries()
@@ -196,6 +194,7 @@ func (r *relay) v1(w http.ResponseWriter, req *http.Request) {
 	case req.Method == http.MethodPost && req.URL.Path == "/v1/voices/discard":
 		r.voiceDiscardRemote(w, req)
 	case req.Method == http.MethodPost && req.URL.Path == "/v1/audio/speech":
+		stamp(w, "X-Relay-Recv")
 		r.speech(w, req)
 	default:
 		fail(w, 404, "not found")
@@ -302,6 +301,7 @@ func (r *relay) speech(w http.ResponseWriter, req *http.Request) {
 	logf("voice \"%s\": %d characters in %.2f s", p.Voice, len([]rune(text)), time.Since(began).Seconds())
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("Cache-Control", "no-store")
+	stamp(w, "X-Relay-Done")
 	w.Write(audio)
 }
 
@@ -388,6 +388,7 @@ func (r *relay) speechWithClips(w http.ResponseWriter, req *http.Request, voice 
 		}
 		made[i] = &done{pcm, rt}
 	}
+	speechDone := time.Now() // for "Debug timing": speech made / joining and resampling begins
 	// Collect what is to be played, in the written order.
 	type chunk struct {
 		rate, ch int
@@ -427,9 +428,11 @@ func (r *relay) speechWithClips(w http.ResponseWriter, req *http.Request, voice 
 		}
 	}
 	var out []byte
+	resampled := false
 	for _, c := range chunks {
 		pcm := c.pcm
 		if c.rate != outRate {
+			resampled = true
 			var err error
 			if pcm, err = resamplePCM(ctx, r.ffmpeg, pcm, c.ch, c.rate, outRate); err != nil {
 				speechError(w, 500, err.Error())
@@ -444,9 +447,12 @@ func (r *relay) speechWithClips(w http.ResponseWriter, req *http.Request, voice 
 		}
 		out = append(out, pcm...)
 	}
-	logf("message with %d soundbite(s), %d piece(s), voice \"%s\": %.2f s", played, len(parts), voice, time.Since(began).Seconds())
+	logf("message with %d soundbite(s), %d piece(s), voice \"%s\": %.2f s (speech %.2f s, joining and resampling %.2f s%s)", played, len(parts), voice,
+		time.Since(began).Seconds(), speechDone.Sub(began).Seconds(), time.Since(speechDone).Seconds(), map[bool]string{true: ", resampled", false: ""}[resampled])
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Relay-Speech", strconv.FormatInt(speechDone.UnixMilli(), 10))
+	stamp(w, "X-Relay-Done")
 	w.Write(buildWAVn(outRate, outCh, out))
 }
 
@@ -463,13 +469,13 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Language", "en")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Write(panelHTML)
+		w.Write(bytes.ReplaceAll(panelHTML, []byte("{{VERSION}}"), []byte(version)))
 	case req.Method == http.MethodGet && req.URL.Path == "/api/status":
 		_, port, _ := net.SplitHostPort(req.Host)
 		lang, numbers := r.eng.getOptions()
 		writeJSONNoCORS(w, 200, map[string]interface{}{"version": version, "port": port, "engine": r.eng.status(),
 			"voices": r.voices.list(), "voicesDir": r.voices.dir, "speakable": r.speakable(), "samples": sampleVoiceNames, "builtin": r.eng.builtinVoices(), "steps": r.eng.getSteps(),
-			"language": lang, "numbers": numbers, "languages": languages, "formats": r.saveFormats()})
+			"language": lang, "numbers": numbers, "languages": languages, "formats": r.saveFormats(), "extension": r.extension(), "minExtension": minExtension})
 	case req.Method == http.MethodGet && req.URL.Path == "/api/soundbites":
 		r.soundbiteList(w)
 	case req.Method == http.MethodGet && req.URL.Path == "/api/pair":
@@ -584,7 +590,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		if json.NewDecoder(io.LimitReader(req.Body, 1024)).Decode(&p) != nil || !r.eng.setMode(p.Mode) {
-			speechError(w, 400, "Choose automatic, graphics card or processor.")
+			speechError(w, 400, "Choose automatic, graphics card, processor or MLX.")
 			return
 		}
 		if err := writeSetting("ENGINE", p.Mode); err != nil {
