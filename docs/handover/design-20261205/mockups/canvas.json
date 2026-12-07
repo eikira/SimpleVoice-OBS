@@ -1,0 +1,74 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-05T07:20:00Z"
+ },
+ "title": "SimpleVoice OBS: new layout mockups",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1360,
+   "h": 1180,
+   "expand": "fill",
+   "title": "1. Settings (what SimpleVoice has today, in the new frame)"
+  },
+  "Twitch.dc.html": {
+   "x": 1440,
+   "y": 0,
+   "w": 1360,
+   "h": 1180,
+   "expand": "fill",
+   "title": "2. A platform page: Twitch alerts"
+  },
+  "AlertEditor.dc.html": {
+   "x": 2880,
+   "y": 0,
+   "w": 1360,
+   "h": 1500,
+   "expand": "fill",
+   "title": "3. Alert style editor: one event style"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Twitch.dc.html",
+  "AlertEditor.dc.html"
+ ],
+ "notes": {
+  "t1": {
+   "x": 0,
+   "y": -260,
+   "text": "SimpleVoice OBS: new layout (mockup only, nothing works yet)",
+   "kind": "title1",
+   "maxW": 4240
+  },
+  "n1": {
+   "x": 0,
+   "y": -110,
+   "w": 380,
+   "text": "Left menu replaces one long page. Settings keeps what exists today. Placeholder holds rarely used tools (Network, Info, logs).",
+   "fill": "blue"
+  },
+  "n2": {
+   "x": 1440,
+   "y": -110,
+   "w": 380,
+   "text": "Every platform has its own page and its own event styles. Rumble, YouTube and Kick get the same layout.",
+   "fill": "green"
+  },
+  "n3": {
+   "x": 2880,
+   "y": -110,
+   "w": 380,
+   "text": "Editor: drag clip and text on a 16:9 stage, style text, border and animation. Fonts are the ones installed on the OBS PC.",
+   "fill": "orange"
+  }
+ },
+ "designSystems": []
+}
