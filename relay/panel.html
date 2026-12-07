@@ -1,0 +1,162 @@
+<!doctype html>
+<!-- Copyright (C) 2026 eikira. SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en" translate="no"><head><meta charset="utf-8"><meta name="google" content="notranslate"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SimpleVoice OBS</title>
+<script>try{var th=localStorage.getItem('sv-theme');if(th==='light'||th==='dark')document.documentElement.dataset.theme=th}catch(e){}</script>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/panel/panel.css">
+</head><body>
+<nav id="menu" aria-label="SimpleVoice sections">
+<div class="brand"><b>SimpleVoice OBS</b><small>Version {{VERSION}}</small></div>
+<div class="grp">SimpleVoice</div>
+<a class="nav" href="#settings" data-page="settings"><span class="dot none" aria-hidden="true"></span><span class="lbl">Settings<span class="sub">Pairing and engine</span></span></a>
+<a class="nav" href="#voices" data-page="voices"><span class="dot none" aria-hidden="true"></span><span class="lbl">Voices &amp; Soundbites<span class="sub">Voices, test, emote sounds</span></span></a>
+<a class="nav" href="#backup" data-page="backup"><span class="dot none" aria-hidden="true"></span><span class="lbl">Backup &amp; restore<span class="sub">Save and bring back</span></span></a>
+<div class="grp">Platforms and alerts</div>
+<a class="nav" href="#media" data-page="media"><span class="dot none" aria-hidden="true"></span><span class="lbl">Media manager<span class="sub">Pictures, videos, sounds</span></span></a>
+<a class="nav" href="#rumble" data-page="rumble"><span class="dot" aria-hidden="true"></span><span class="lbl">Rumble<span class="sub" data-p="rumble">no API</span></span></a>
+<a class="nav" href="#youtube" data-page="youtube"><span class="dot" aria-hidden="true"></span><span class="lbl">YouTube<span class="sub" data-p="youtube">no API</span></span></a>
+<a class="nav" href="#twitch" data-page="twitch"><span class="dot" aria-hidden="true"></span><span class="lbl">Twitch<span class="sub" data-p="twitch">no API</span></span></a>
+<a class="nav" href="#kick" data-page="kick"><span class="dot" aria-hidden="true"></span><span class="lbl">Kick<span class="sub" data-p="kick">no API</span></span></a>
+<div class="spacer"></div>
+<div class="foot"><div id="footline"></div><button id="theme" type="button"></button></div>
+</nav>
+<div id="main">
+<section class="page" id="page-settings">
+<div class="head"><div><h1>Settings</h1><p>Pair the extension and choose how the voice engine runs.</p></div></div>
+<div class="tabs" role="tablist"><button class="on" data-tab="pair">Pairing</button><button data-tab="engine">Engine</button></div>
+<div class="pane" data-pane="pair">
+<div class="card">
+<h2>Pairing with the extension</h2>
+<div class="plain">In the <b>VoiceStudio+SimpleVoice OBS Connector</b> extension, open Settings, paste the pairing code (or the secret) under <b>Pairing with Speechrelay</b> and click <b>Connect</b>. Then copy the OBS Browser Source URL from the extension into OBS.</div>
+<div class="f"><span class="small">Secret</span><div class="row"><code id="pairsec" class="grow">...</code><button id="paircopy">Copy</button><button id="pairnew">New secret</button></div></div>
+<div class="f"><span class="small">Pairing code</span><div class="row"><code id="paircode" class="grow" style="font-size:12px">...</code><button id="paircodecopy">Copy</button></div></div>
+<div class="small warn" id="pairlocal"></div>
+<div class="small" id="extline"></div>
+<div class="plain">Relay address: <code id="addr"></code></div>
+<div class="plain" id="fwlinux" style="display:none"><b>Linux:</b> to use this relay from another computer, allow its port in the firewall: <code>sudo ufw allow from 192.168.0.0/16 to any port 8787 proto tcp</code> (your network range and port).</div>
+<details class="info"><summary>Info</summary><div class="lines"><div>The code holds the secret and this relay's address. Anyone who has either can use this relay, so keep them private. <b>New secret</b> replaces both. The OBS page needs only its ID.</div><div>Extension or OBS on <b>another computer</b>? Choose the network address on the <a href="/network" target="_blank">Listening address</a> page: your real home or office network, not a VPN. This control panel stays on this computer.</div></div></details>
+</div></div>
+<div class="pane" data-pane="engine" hidden>
+<div class="card"><h2>Engine</h2>
+<div class="row"><span id="state" class="pill starting">...</span><span id="msg" class="grow"></span><button id="restart">Restart engine</button></div>
+<div class="small warn" id="enote"></div>
+<label class="f">Engine<div class="row"><select id="mode" class="grow">
+<option value="auto">Automatic: MLX on a Mac (if installed), else graphics card, else processor</option>
+<option value="gpu">Graphics card (NVIDIA, Intel Arc, or the regular Apple GPU engine on a Mac): clones voices</option>
+<option value="cpu">Processor only: works on any PC, built-in voices only</option>
+<option value="mlx">Mac: Apple GPU through MLX (faster; installed by Setup)</option></select><button id="apply">Apply and restart</button></div></label>
+<label class="f">Voice quality<select id="quality">
+<option value="16">Fast (16 steps): quicker, can sound rougher</option>
+<option value="32">Normal (32 steps)</option>
+<option value="48">High (48 steps): slower, cleaner</option></select></label>
+<label class="f">Language<select id="lang"></select></label>
+<label class="f inline"><input type="checkbox" id="numbers"> <span><b>Write numbers as words</b> (English): "3 cats" is read as "three cats"</span></label>
+<div class="small" id="optnote">These apply to the graphics card engine, from the next sentence.</div>
+<div class="small" id="asr"></div>
+<details class="info"><summary>Engine log</summary><pre id="log"></pre><button id="copylog" class="small">Copy log</button></details>
+</div></div>
+</section>
+<section class="page" id="page-voices" hidden>
+<div class="head"><div><h1>Voices &amp; Soundbites</h1><p>Your voices, a place to try them, and sound clips for chat emotes.</p></div></div>
+<div class="tabs" role="tablist"><button class="on" data-tab="list">Voices</button><button data-tab="add">Add a voice</button><button data-tab="test">Test</button><button data-tab="sb">Soundbites</button></div>
+<div class="pane" data-pane="list">
+<div class="card"><div class="cardhead"><h2 id="vsum">Voices</h2><button id="openDir">Open voices folder</button></div>
+<div id="voices"></div><div class="small" id="dir"></div></div></div>
+<div class="pane" data-pane="add" hidden>
+<div class="small warn" id="addwhy"></div>
+<div id="addbox" class="card"><h2>Add a voice</h2>
+<form id="add"><fieldset id="addset" style="border:0;padding:0;margin:0;min-width:0;display:flex;flex-direction:column;gap:12px">
+<div class="row"><input class="grow" id="name" placeholder="Name, for example Anna" maxlength="60">
+<input class="grow" id="file" type="file" accept=".wav,.flac,.mp3,.aac,.m4a,.ogg,.opus,audio/*" required></div>
+<details class="info"><summary>Info</summary><div class="lines"><div>WAV, FLAC, MP3, AAC, M4A or OGG: a clean recording of one speaker. No music.</div><div>3 to 10 seconds works best; up to 20 seconds is accepted and longer recordings are refused.</div><div>Cloning needs the graphics card engine. The words are written down automatically for you to check.</div></div></details>
+<div class="row"><button class="main" id="import">Import</button><span id="addmsg"></span></div>
+</fieldset></form>
+<div id="review" hidden>
+<h2>Check the words</h2>
+<p class="small">Listen, and fix the text so it matches exactly what is said. Better text gives a better voice.</p>
+<audio id="rau" controls style="width:100%"></audio>
+<textarea id="rtext" rows="3" maxlength="2000"></textarea>
+<div class="small warn" id="rnote"></div>
+<div class="row"><button class="main" id="rsave">Save voice</button><button id="rcancel">Cancel</button><span id="rmsg"></span></div>
+</div></div></div>
+<div class="pane" data-pane="test" hidden>
+<div class="card"><h2>Test</h2>
+<div class="row"><label for="tv"><b>Voice</b></label><select id="tv" class="grow"></select><label for="ts"><b>Speed</b></label><select id="ts"><option value="0.5">0.5 slowest</option><option>0.6</option><option>0.7</option><option>0.8</option><option>0.9</option><option value="1.0" selected>1.0 normal</option><option>1.1</option><option>1.2</option><option>1.3</option><option>1.4</option><option value="1.5">1.5 fastest</option></select></div>
+<p class="small" style="margin:0">Voice: who speaks. Speed: how fast, 1.0 is normal speaking speed. <span id="spnote"></span></p>
+<textarea id="tt" rows="2">Hello! This is a test of the voice.</textarea>
+<div class="row"><button id="gen" class="main">Generate</button><button id="go" disabled>Play</button><span id="tres"></span>
+<span class="grow"></span><select id="sfmt" title="File format"></select><button id="save" disabled>Save</button></div>
+<div class="small" id="fmtnote">Made as WAV: mono, 16-bit, 24 kHz. Saved files are always mono and 24 kHz; MP3 and AAC use 128 kbps.</div>
+<audio id="au" hidden></audio></div></div>
+<div class="pane" data-pane="sb" hidden>
+<div class="card" id="sbcard"><h2>Soundbites</h2>
+<div class="plain">Play a sound clip when a chat message contains an emote, written <b>:name:</b>.</div>
+<details class="info"><summary>Info</summary><div class="lines"><div>This is the way Rumble writes its emotes. Nothing is spoken for the clip.</div><div>Text before and after it is spoken as usual, and everything is played in the order it was written.</div></div></details>
+<div class="row"><label for="sbname"><b>Emote name</b></label><input type="text" id="sbname" placeholder="choppa" maxlength="40" style="width:14em"><span class="small">without the colons</span></div>
+<div class="row"><label for="sbfile"><b>Sound</b></label><input type="file" id="sbfile" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.aac" class="grow">
+<label for="sbvol"><b>Volume</b></label><select id="sbvol"><option value="0.5">Quiet</option><option value="1" selected>Normal</option><option value="1.5">Loud</option></select>
+<button class="main" id="sbadd">Add</button></div>
+<div class="small" id="sbmsg"></div>
+<div id="sblist"></div>
+<audio id="sbau" hidden></audio></div></div>
+</section>
+<section class="page" id="page-media" hidden>
+<div class="head"><div><h1>Media manager</h1><p>Pictures, videos and sounds for your alerts. Everything is checked and made to fit the rules before it is stored, and only this folder is ever shared with OBS.</p></div></div>
+<div class="card"><div class="row"><b>Folder</b><code class="grow" id="mm-folder" style="word-break:break-all"></code><button id="mm-open">Open</button><button id="mm-change">Change...</button></div>
+<div id="mm-folderform" hidden style="margin-top:8px"><div class="row"><input id="mm-newfolder" class="grow" placeholder="Full path of the new folder"></div>
+<div class="plain"><label><input type="radio" name="mm-move" value="leave" checked> Leave the files where they are (the new folder starts empty or uses what is already there)</label><br><label><input type="radio" name="mm-move" value="move"> Move the files into the new folder</label></div>
+<div class="row"><button class="main" id="mm-folderbtn">Use this folder</button><button id="mm-foldercancel">Cancel</button><span id="mm-foldermsg" class="small"></span></div></div></div>
+<h2>Add files</h2>
+<div id="mm-upload">
+<div class="drop" id="mm-drop"><div>Drop files here, or</div><div style="margin-top:6px"><button class="main" id="mm-pick">Choose files...</button><input type="file" id="mm-file" multiple hidden accept="video/*,audio/*,image/*,.webm,.mp4,.mov,.mkv,.m4a,.mp3,.wav,.flac,.ogg,.opus,.png,.jpg,.jpeg,.gif,.webp"></div>
+<div class="small" style="margin-top:6px">Video becomes WebM (up to 1920x1080, 60 fps, 5 Mbit/s; 3 Mbit/s up to 720 lines high, 1.5 Mbit/s up to 480), sound becomes M4A, pictures become WebP. Smaller values stay as they are. Nothing is changed until you confirm.</div></div>
+<div class="small" id="mm-note"></div>
+<div id="mm-pendwrap" hidden><h2>Check</h2><div id="mm-pending"></div>
+<div class="row"><button class="main" id="mm-confirm">Confirm and convert</button><span class="small">Files are converted one at a time. You can cancel each one.</span></div></div>
+<div id="mm-jobwrap" hidden><div class="row"><h2 class="grow">Converting</h2><button id="mm-jobclear" hidden>Clear all</button></div><div id="mm-jobs"></div></div>
+</div>
+<h2>Your files</h2>
+<div class="filters"><div class="fcol"><div class="row"><b class="small">Show:</b><span id="mm-filter" class="row"></span></div>
+<div class="row"><b class="small">Type:</b><span id="mm-types" class="row"></span></div></div>
+<div class="row sortrow"><span class="small">Sort by</span><select id="mm-sort"><option value="date">date</option><option value="name">name</option><option value="size">size</option><option value="type">file type</option></select><button id="mm-dir">Descending</button></div></div>
+<div class="small" id="mm-total" style="margin:6px 0"></div>
+<div id="mm-lib" class="mgrid"></div>
+</section>
+<section class="page" id="page-backup" hidden>
+<div class="head"><div><h1>Backup &amp; restore</h1><p>Save your settings, voices, soundbites and media in one file (or one per part), and bring them back later or on another computer.</p></div></div>
+<h2>Make a backup</h2>
+<div class="card" id="bk-make">
+<div id="bk-sections"></div>
+<div class="small warn" id="bk-media-warn" hidden>Media is not ticked: alert styles that use pictures or sounds will have nothing to show after a restore.</div>
+<div class="small" id="bk-total" style="margin-top:6px"></div>
+<div class="plain" style="margin-top:6px"><label><input type="checkbox" id="bk-secrets"> <b>Also include secrets</b> (the pairing secret and the platform logins). They are only stored encrypted, so you need a password.</label></div>
+<div id="bk-pwbox" hidden><div class="row"><input type="password" id="bk-pw1" class="grow" placeholder="Password" autocomplete="new-password"><input type="password" id="bk-pw2" class="grow" placeholder="Password again" autocomplete="new-password"></div>
+<div class="small">At least 10 characters with a capital letter, a digit and a special character. Use plain English letters so other zip programs can open it. Without this password the file cannot be opened: keep it safe.</div></div>
+<div class="row" style="margin-top:8px"><label><input type="radio" name="bk-mode" value="one" checked> One complete backup zip</label><label><input type="radio" name="bk-mode" value="each"> One zip per part</label><label><input type="radio" name="bk-mode" value="both"> Both</label></div>
+<div class="row" style="margin-top:8px"><button class="main" id="bk-create">Create backup</button><span class="small" id="bk-msg"></span></div></div>
+<div class="card" id="bk-run" hidden><div class="row"><b class="grow" id="bk-state"></b><button id="bk-cancel">Cancel</button></div><div class="bar"><div class="fill" id="bk-fill" style="width:0"></div></div>
+<div id="bk-unlock" hidden style="margin-top:8px"><div class="small">Type the password once more to unlock the download.</div><div class="row"><input type="password" id="bk-pw3" class="grow" autocomplete="off"><button class="main" id="bk-unlockbtn">Unlock</button></div></div>
+<div id="bk-parts" style="margin-top:8px"></div>
+<div class="row" style="margin-top:8px"><button id="bk-new" hidden>New backup</button><span class="small" id="bk-runmsg"></span></div></div>
+<h2>Restore</h2>
+<div class="card"><div class="plain">Choose a backup file. Files with the same name are replaced. Before anything is replaced a safety copy of those files is saved, so a restore can be undone.</div>
+<div class="row" style="margin-top:6px"><input type="file" id="rs-file" accept=".zip" class="grow"><button id="rs-load">Read backup</button></div><div class="small" id="rs-msg"></div>
+<div id="rs-box" hidden><div class="small" id="rs-info"></div><div id="rs-sections"></div>
+<div id="rs-pwbox" hidden class="row"><input type="password" id="rs-pw" class="grow" placeholder="Password of this backup" autocomplete="off"></div>
+<div class="row" style="margin-top:8px"><button class="main" id="rs-go">Restore</button><button id="rs-cancel">Cancel</button></div>
+<div class="bar" id="rs-bar" hidden><div class="fill" id="rs-fill" style="width:0"></div></div><div class="small" id="rs-result"></div></div></div>
+</section>
+<section class="page" id="page-rumble" hidden></section>
+<section class="page" id="page-youtube" hidden></section>
+<section class="page" id="page-twitch" hidden></section>
+<section class="page" id="page-kick" hidden></section>
+</div>
+<script src="/panel/panel_nav.js"></script>
+<script src="/panel/panel_media.js"></script>
+<script src="/panel/panel_platform.js"></script>
+<script src="/panel/panel_alerts.js"></script>
+<script src="/panel/panel_backup.js"></script>
+<script src="/alerts/alert.js"></script>
+<script src="/panel/panel_main.js"></script>
+</body></html>
