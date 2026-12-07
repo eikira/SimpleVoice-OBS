@@ -46,7 +46,7 @@ jobs:
         if: ${{ inputs.run_tests }}
         shell: bash
         run: |
-          sh test.sh
+          chmod +x build.sh && sh test.sh
       - name: Build the Linux zip
         shell: bash
         run: |
@@ -86,21 +86,11 @@ jobs:
           # the description: the CHANGELOG entry of exactly this version
           awk -v v="$VER" '$0 == "## " v {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || { echo "no entry for $VER in the CHANGELOG"; exit 1; }
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "A published release $tag exists already; nothing is changed."; exit 1
-          fi
-          # what GitHub reports as drafts (printed so that a log shows it)
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft) | "draft id=\(.id) name=\(.name) tag=\(.tag_name)"' || true
-          # an earlier run (another system) may have made the draft already: found by its title or its tag
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and (.name==\"$title\" or .tag_name==\"$tag\")) | .id" | head -1) || true
-          if [ -n "$id" ]; then
-            echo "re-using draft id=$id"
-          else
-            # the id comes from the answer of the create call, not from a list that may lag behind
+          # a draft of this version from another system? then add to it, otherwise make one
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .name==\"$title\") | .id" | head -1)
+          if [ -z "$id" ]; then
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="$title" -F body=@notes.md -F draft=true --jq .id)
-            echo "created draft id=$id"
           fi
-          [ -n "$id" ] || { echo "no draft release id"; exit 1; }
           for f in assets/*.zip; do
             n=$(basename "$f")
             old=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100" -q ".[] | select(.name==\"$n\") | .id" | head -1)
