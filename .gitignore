@@ -10,3 +10,5 @@ __pycache__/
 /relay-test
 .DS_Store
 Thumbs.db
+/relay/simplevoice-obs-relay
+/setup/simplevoice-obs-setup
