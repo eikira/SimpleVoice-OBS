@@ -4,6 +4,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"io"
 	"net/http"
@@ -183,5 +185,40 @@ func TestRealPipThroughProxy(t *testing.T) {
 	files, _ := os.ReadDir(dir)
 	if len(files) != 2 {
 		t.Fatalf("%v", files)
+	}
+}
+
+// A program that asks for compressed answers (the Hugging Face downloader does) must be told that the answer is compressed.
+func TestProxyKeepsContentEncoding(t *testing.T) {
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	zw.Write([]byte(`{"id":"org/model"}`))
+	zw.Close()
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Accept-Encoding") == "" {
+			io.WriteString(w, `{"id":"org/model"}`)
+			return
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Write(gz.Bytes())
+	}))
+	defer up.Close()
+	p := newProxy(&http.Client{}, func(string) {})
+	p.hf = up.URL
+	if err := p.start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.stop()
+	req, _ := http.NewRequest("GET", p.base()+"/hf/api/models/org/model", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := (&http.Client{Transport: &http.Transport{DisableCompression: true}}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.Header.Get("Content-Encoding") != "gzip" || !bytes.HasPrefix(body, []byte{0x1f, 0x8b}) {
+		t.Fatalf("encoding %q, body % x", resp.Header.Get("Content-Encoding"), body[:2])
 	}
 }

@@ -1649,3 +1649,28 @@ func TestSoundbitesOnlyPlanIsSmall(t *testing.T) {
 		t.Fatalf("soundbites only: %d MB disk, %d MB download (everything: %d MB disk)", none, load, all)
 	}
 }
+
+// A failure that repeats unchanged from sites that can be reached is reported as it is, without the firewall advice.
+func TestRetryStopsWhenTheSameErrorRepeatsAndSitesAreReachable(t *testing.T) {
+	i := testInstaller(t)
+	i.exec = func(ctx context.Context, env []string, logf func(string), name string, args ...string) error {
+		logf("OK       huggingface.co")
+		return nil
+	}
+	n := need{Program: "python", Hosts: []string{"huggingface.co"}, python: true}
+	calls := 0
+	err := i.retry(context.Background(), "model", func() error { calls++; return errors.New("UnicodeDecodeError: bad byte") }, n)
+	if err == nil || calls != sameErrorLimit || strings.Contains(err.Error(), "firewall") || !strings.Contains(err.Error(), "UnicodeDecodeError") {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+	// A blocked site keeps all retries and gives the firewall advice.
+	i.exec = func(ctx context.Context, env []string, logf func(string), name string, args ...string) error {
+		logf("BLOCKED  huggingface.co: timed out")
+		return nil
+	}
+	calls = 0
+	err = i.retry(context.Background(), "model", func() error { calls++; return errors.New("timed out") }, n)
+	if err == nil || calls != i.retries+1 || !strings.Contains(err.Error(), "firewall") {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}

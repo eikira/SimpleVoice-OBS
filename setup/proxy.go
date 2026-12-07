@@ -220,7 +220,7 @@ func (p *proxy) stream(w http.ResponseWriter, r *http.Request, u string, follow 
 			return
 		}
 		defer resp.Body.Close()
-		for _, k := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Etag", "Last-Modified", "Content-Disposition",
+		for _, k := range []string{"Content-Type", "Content-Encoding", "Vary", "Content-Length", "Content-Range", "Accept-Ranges", "Etag", "Last-Modified", "Content-Disposition",
 			"X-Repo-Commit", "X-Linked-Etag", "X-Linked-Size", "X-Xet-Hash"} {
 			if v := resp.Header.Get(k); v != "" {
 				w.Header().Set(k, v)

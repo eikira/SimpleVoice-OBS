@@ -23,8 +23,8 @@ SimpleVoice OBS has three parts that ship together in one installer.
 | File | Purpose |
 |---|---|
 | `main.go` | Command line flags, settings file, start-up. `version` constant. |
-| `server.go` | The extension and OBS protocol: `/overlay.html`, `/overlay.js`, `/events` (SSE), `/send`, `/status`, `/info`, `/open-folder`, `/shutdown`. `protocolVersion = 2`. |
-| `soundbites.go`, `soundbites_http.go` | Soundbites: clip library (`soundbites/` in the data folder), splitting a message at `:name:`, joining speech and clips into one WAV, panel API `/api/soundbites*`, public list `/v1/soundbites`, the pairing secret (`pairing-secret.txt`) and pairing code (`SVOBS1-...`). Extension calls (`/v1/soundbites/add`, `play`, `rename`, `delete`, `pair`) need the secret as `Authorization: Bearer`. |
+| `server.go` | The extension and OBS protocol: `/overlay.html`, `/overlay.js`, `/events` (SSE), `/send`, `/status`, `/info`, `/open-folder`, `/shutdown`. `protocolVersion = 5` (4: signed calls; 5: role check and address calls). |
+| `soundbites.go`, `soundbites_http.go` | Soundbites: clip library (`soundbites/` in the data folder), splitting a message at `:name:`, joining speech and clips into one WAV, panel API `/api/soundbites*`, public list `/v1/soundbites`, the pairing secret (`pairing-secret.txt`) and pairing code (`SVOBS1-...`). Extension calls (`/v1/soundbites/add`, `play`, `rename`, `delete`, `pair`) are signed with the secret (`Authorization: SV4 ...`, see `sign.go`). |
 | `speech.go` | VoiceStudio-compatible API (`/v1/audio/speech`, `/v1/audio/voices` (`{id, name, min_speed}`), `/v1/models`) and the panel API (`/api/...`). |
 | `voices_remote.go` | The extension adds a voice: `/v1/voices/upload`, `draft`, `draft/state`, `save`, `discard` (pairing secret needed; one recording at a time). |
 | `network.go`, `probe.go`, `gateway_*.go`, `proc_*.go` | Listening address (adapter list, `/network` page), the one firewall probe at start, restart after a port change. |
@@ -32,7 +32,12 @@ SimpleVoice OBS has three parts that ship together in one installer.
 | `voices.go` | The voices folder: a voice is `Name.wav` plus `Name.txt` (the exact words). Import checks, rename, listing. |
 | `audio.go` | ffmpeg: convert imports to mono WAV, and save formats (MP3, WAV, FLAC, AAC: mono, 24 kHz). |
 | `tray_windows.go`, `tray_other.go` | Tray icon, menu, autostart, log, data folder (`%LOCALAPPDATA%\SimpleVoiceOBS`). |
-| `panel.html` | The control panel (one file, no libraries). |
+| `panel.html` and `panel_nav.js`, `panel_media.js`, `panel_platform.js`, `panel_alerts.js`, `panel_backup.js` | The control panel: one page with a left menu (SimpleVoice, Media manager, Platforms and alerts, More). The scripts are embedded (`panelScripts`) and served as `/panel/<name>.js`. No libraries. |
+| `media.go`, `media_run.go`, `media_webp.go` | Media manager: what a file is (`ffmpeg -i`), the rules, the queue (one ffmpeg at a time), progress, cancel, folder, `/api/media/*`; the animated-WebP header reader. |
+| `alerts.go`, `alerts_http.go`, `alerts.html`, `alert.js` | Alerts: styles, OBS addresses (IDs), limits; `/api/alerts*`, signed `/v1/alerts/*`, `/overlay.html?id=` (global), `/alerts?id=` (per platform), `/alerts/media/<name>?id=`. |
+| `platforms.go`, `platforms_oauth.go`, `platform_twitch.go`, `platform_youtube.go`, `platform_kick.go`, `platforms_http.go`, `ws.go` | Platform connections (the relay connects out): keys in `platform-keys.json`, device logins, loops, Kick's webhook, a small WebSocket client; `/api/platform*`. |
+| `backup.go`, `backup_http.go`, `internal/aeszip/` | Backup and restore (zip, AES-256 for passwords); the vendored zip library. |
+| `sign.go` | Signed calls (SV4), shared verbatim with the standalone relay. |
 | `overlay.html`, `overlay.js` | The OBS Browser Source page that plays the audio. |
 | `worker.py` | The engine worker (see below). |
 | `tests/*.test.js` | Extension protocol tests (Node). `engine_test.go`: everything else, with a fake engine. |
@@ -51,6 +56,10 @@ site cannot send that header cross-origin. Responses use `writeJSONNoCORS` and `
 | `GET /api/soundbites`, `/api/soundbites/play`; `POST /api/soundbites/add`, `/delete`, `/rename` | Soundbites in the panel |
 | `GET /api/pair`, `POST /api/pair/new` | The pairing secret and code; a new secret replaces both |
 | `POST /api/open-voices` | Open the voices folder |
+| `GET /api/media/list`, `/jobs`, `/pending`, `/file`; `POST /api/media/upload`, `/confirm`, `/replan`, `/cancel`, `/discard`, `/delete`, `/tags`, `/folder`, `/open`, `/jobs/clear`, `/rename` | Media manager (`/list` also returns the details and which styles use a file; `/jobs/clear` removes the finished notices; `/rename` renames a file, the styles follow) |
+| `GET /api/alerts`; `POST /api/alerts/style`, `/style/delete`, `/preview`, `/test`, `/lock`, `/newid` | Alert styles, addresses, lock, test |
+| `GET /api/platform`; `POST /api/platform/connect`, `/disconnect` | Platform connections and their status |
+| `GET /api/backup/info`, `/status`, `/download`; `POST /api/backup/create`, `/unlock`, `/discard`, `/restore/upload`, `/restore/apply` | Backup and restore |
 | `GET /network`, `GET /api/network`, `POST /api/network/host` | Listening address: page, adapter list, save (this computer only; the POST needs the header `X-Relay-Open: 1`). Code in `relay/network.go` |
 
 The control panel and all `/api/` calls above answer this computer only (`isLocalClient`: loopback or one of the PC's own addresses), also when the relay listens on a LAN address. `/v1/` (the extension) and the OBS source answer the network.
@@ -99,6 +108,8 @@ A native Windows wizard was planned and is parked; the browser version is the pr
 
 Install steps (only those selected): check GPU, install program, Python 3.11.9 (embeddable), PyTorch 2.8.0+cu128, OmniVoice 0.2.1, ffmpeg
 (imageio-ffmpeg), processor engine (kokoro-onnx), check PyTorch, download models (OmniVoice, Kokoro files, Whisper large-v3-turbo), make sample voices, shortcuts.
+Data folder files besides the log and voices: `pairing-secret.txt`, `alerts.json` (alert styles and the OBS addresses), `platform-keys.json` (platform keys and logins, only this user can read it), `media/` (the media manager's folder, can be moved in the panel), `soundbites/`. The backup (`backup.go`) knows all of them.
+
 Install folder (Windows) `%LOCALAPPDATA%\SimpleVoice-OBS`; the relay's data folder is `%LOCALAPPDATA%\SimpleVoiceOBS` (log, engine script, soundbites, pairing secret). Mac and Linux: see the README.
 
 ### Graphics card rule

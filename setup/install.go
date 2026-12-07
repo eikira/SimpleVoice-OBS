@@ -50,6 +50,7 @@ const (
 	kokoroVoices    = "voices-v1.0.bin"
 	kokoroVoicesSHA = "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
 	retryCount      = 20
+	sameErrorLimit  = 5
 	retryWait       = 10 * time.Second
 	pipBoot         = `import sys; sys.path.insert(0, sys.argv[1]); from pip._internal.cli.main import main; sys.exit(main(["install", "--no-index", "--ignore-installed", "--no-warn-script-location", sys.argv[1]]))`
 	probeScript     = `import sys, urllib.request, urllib.error
@@ -499,13 +500,27 @@ func (i *installer) retry(ctx context.Context, what string, fn func() error, ns 
 		}
 		i.logf(msg + ". If your firewall or security program asks, allow it.")
 	}
+	same, lastMsg := 0, ""
 	for try := 0; ; try++ {
 		err := fn()
 		if err == nil || ctx.Err() != nil {
 			return err
 		}
+		reached := len(ns) > 0
 		for _, n := range ns {
-			i.diagnose(ctx, n)
+			if !i.diagnose(ctx, n) {
+				reached = false
+			}
+		}
+		if msg := err.Error(); msg == lastMsg {
+			same++
+		} else {
+			same, lastMsg = 1, msg
+		}
+		// The same answer again and again from sites that can be reached is not a network problem:
+		// more retries would only repeat it, and a firewall is not the cause.
+		if reached && same >= sameErrorLimit {
+			return fmt.Errorf("%s failed the same way %d times in a row, although every site can be reached, so more retries will not help. Last error: %w", what, same, err)
 		}
 		if try == i.retries {
 			return fmt.Errorf("%s did not work after %d retries.%s Last error: %w", what, i.retries, allowHint(ns), err)
@@ -540,19 +555,30 @@ func allowHint(ns []need) string {
 // blocked reports Windows error 10013, which a firewall causes.
 func blocked(err error) bool { return errors.Is(err, syscall.Errno(10013)) }
 
-// diagnose reports, site by site, whether the program can connect.
-func (i *installer) diagnose(ctx context.Context, n need) {
+// diagnose reports, site by site, whether the program can connect. It returns true when every site could be reached.
+func (i *installer) diagnose(ctx context.Context, n need) bool {
 	if len(n.Hosts) == 0 {
-		return
+		return true
 	}
 	i.logf("Checking which sites " + n.Program + " can reach:")
+	reached := true
 	if n.python {
-		i.exec(ctx, i.env(), i.logf, i.pythonExe(), append([]string{"-c", probeScript}, n.Hosts...)...)
-		return
+		i.exec(ctx, i.env(), func(l string) {
+			if strings.HasPrefix(l, "BLOCKED") {
+				reached = false
+			}
+			i.logf(l)
+		}, i.pythonExe(), append([]string{"-c", probeScript}, n.Hosts...)...)
+		return reached
 	}
 	for _, h := range n.Hosts {
-		i.logf(i.probe(ctx, h))
+		l := i.probe(ctx, h)
+		if strings.HasPrefix(l, "BLOCKED") {
+			reached = false
+		}
+		i.logf(l)
 	}
+	return reached
 }
 
 func (i *installer) probe(ctx context.Context, host string) string {
@@ -1134,7 +1160,12 @@ func (i *installer) downloadMLX(ctx context.Context) error {
 	}
 	err := i.retry(ctx, "MLX voice model download", func() error {
 		env := append(i.env(), "HF_HOME="+i.mlxHome(), "PYTHONPATH="+i.mlxSite())
-		return i.exec(ctx, env, i.logf, i.pythonExe(), "-c", mlxLoadScript, mlxRepo)
+		last := ""
+		err := i.exec(ctx, env, func(l string) { last = l; i.logf(l) }, i.pythonExe(), "-c", mlxLoadScript, mlxRepo)
+		if err != nil && ctx.Err() == nil && last != "" {
+			return fmt.Errorf("%w (%s)", err, last)
+		}
+		return err
 	}, i.modelNeed(), i.pipNeed())
 	if err != nil {
 		return err
