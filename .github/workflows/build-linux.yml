@@ -39,6 +39,9 @@ jobs:
           [ -n "$v" ] || { echo "version not found"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "Version $v"
+      - name: Install ffmpeg (the tests convert sound and video)
+        if: ${{ inputs.run_tests }}
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Tests
         if: ${{ inputs.run_tests }}
         shell: bash
@@ -86,12 +89,18 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "A published release $tag exists already; nothing is changed."; exit 1
           fi
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q ".[] | select(.draft and .tag_name==\"$tag\") | .id" | head -1)
-          if [ -z "$id" ]; then
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
-            id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q ".[] | select(.draft and .tag_name==\"$tag\") | .id" | head -1)
+          # what GitHub reports as drafts (printed so that a log shows it)
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft) | "draft id=\(.id) name=\(.name) tag=\(.tag_name)"' || true
+          # an earlier run (another system) may have made the draft already: found by its title or its tag
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and (.name==\"$title\" or .tag_name==\"$tag\")) | .id" | head -1) || true
+          if [ -n "$id" ]; then
+            echo "re-using draft id=$id"
+          else
+            # the id comes from the answer of the create call, not from a list that may lag behind
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="$title" -F body=@notes.md -F draft=true --jq .id)
+            echo "created draft id=$id"
           fi
-          [ -n "$id" ] || { echo "the draft release was not found"; exit 1; }
+          [ -n "$id" ] || { echo "no draft release id"; exit 1; }
           for f in assets/*.zip; do
             n=$(basename "$f")
             old=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100" -q ".[] | select(.name==\"$n\") | .id" | head -1)
