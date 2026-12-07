@@ -1,0 +1,84 @@
+# VoiceStudio+SimpleVoice OBS Connector: builds the Windows download from source, by hand only.
+# Start it on GitHub: Actions -> this workflow's name in the left list -> Run workflow. It never starts by itself
+# (no push, no tag, no upload starts it). The result is attached to the run as an artifact (zip).
+# When the build is done it creates (or fills) a DRAFT release v<version> on the Releases page: the description is the
+# CHANGELOG entry of that version, the zip is attached. A draft is invisible to everyone until you press Publish.
+name: Build Extension for Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (Windows)
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Read the version
+        id: ver
+        shell: bash
+        run: |
+          v=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' manifests/chrome.json | head -1)
+          [ -n "$v" ] || { echo "version not found"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Version $v"
+      - name: Build the Windows zip
+        shell: bash
+        run: |
+          sh package.sh
+      - name: List and fingerprint the result
+        shell: bash
+        run: |
+          ls -la dist/*.zip
+          cd dist && (sha256sum *.zip 2>/dev/null || shasum -a 256 *.zip)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Extension-Windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  draft-release:
+    name: Draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Extension-Windows
+          path: assets
+      - name: Create the draft (if there is none yet) and attach the zips
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ needs.build.outputs.version }}
+        run: |
+          set -e
+          tag="v$VER"
+          title="VoiceStudio+SimpleVoice OBS Connector $VER"
+          # the description: the CHANGELOG entry of exactly this version
+          awk -v v="$VER" '$0 == "## " v {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "no entry for $VER in the CHANGELOG"; exit 1; }
+          # a draft of this version from another system? then add to it, otherwise make one
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .name==\"$title\") | .id" | head -1)
+          if [ -z "$id" ]; then
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="$title" -F body=@notes.md -F draft=true --jq .id)
+          fi
+          for f in assets/*.zip; do
+            n=$(basename "$f")
+            old=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100" -q ".[] | select(.name==\"$n\") | .id" | head -1)
+            [ -z "$old" ] || gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$old"
+            curl -sS -f -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/zip" --data-binary @"$f" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$n" > /dev/null
+            echo "attached $n"
+          done
+          echo "Draft release $tag is ready. Open the repository's Releases page to look at it and publish it."
