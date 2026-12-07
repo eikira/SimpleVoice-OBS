@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"embed"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,9 @@ import (
 
 //go:embed panel.html
 var panelHTML []byte
+
+//go:embed panel.css panel_main.js panel_nav.js panel_media.js panel_platform.js panel_alerts.js panel_backup.js
+var panelScripts embed.FS
 
 const (
 	maxSpeechChars = 4000
@@ -193,6 +197,14 @@ func (r *relay) v1(w http.ResponseWriter, req *http.Request) {
 		r.voiceSaveRemote(w, req)
 	case req.Method == http.MethodPost && req.URL.Path == "/v1/voices/discard":
 		r.voiceDiscardRemote(w, req)
+	case (req.Method == http.MethodGet && req.URL.Path == "/v1/alerts/urls") || (req.Method == http.MethodPost && (req.URL.Path == "/v1/alerts/newid" || req.URL.Path == "/v1/alerts/adopt" || req.URL.Path == "/v1/alerts/test")):
+		if r.paired(w, req) {
+			r.alertsV1(w, req)
+		}
+	case req.Method == http.MethodPost && req.URL.Path == "/v1/roles/check":
+		if r.paired(w, req) {
+			r.rolesCheck(w, req)
+		}
 	case req.Method == http.MethodPost && req.URL.Path == "/v1/audio/speech":
 		stamp(w, "X-Relay-Recv")
 		r.speech(w, req)
@@ -470,12 +482,33 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Language", "en")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(bytes.ReplaceAll(panelHTML, []byte("{{VERSION}}"), []byte(version)))
+	case req.Method == http.MethodGet && strings.HasPrefix(req.URL.Path, "/panel/") && (strings.HasSuffix(req.URL.Path, ".js") || strings.HasSuffix(req.URL.Path, ".css")):
+		b, err := panelScripts.ReadFile(strings.TrimPrefix(req.URL.Path, "/panel/"))
+		if err != nil || strings.Contains(req.URL.Path[len("/panel/"):], "/") {
+			fail(w, 404, "not found")
+			return
+		}
+		if strings.HasSuffix(req.URL.Path, ".css") {
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		} else {
+			w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(b)
 	case req.Method == http.MethodGet && req.URL.Path == "/api/status":
 		_, port, _ := net.SplitHostPort(req.Host)
 		lang, numbers := r.eng.getOptions()
 		writeJSONNoCORS(w, 200, map[string]interface{}{"version": version, "port": port, "engine": r.eng.status(),
 			"voices": r.voices.list(), "voicesDir": r.voices.dir, "speakable": r.speakable(), "samples": sampleVoiceNames, "builtin": r.eng.builtinVoices(), "steps": r.eng.getSteps(),
 			"language": lang, "numbers": numbers, "languages": languages, "formats": r.saveFormats(), "extension": r.extension(), "minExtension": minExtension})
+	case strings.HasPrefix(req.URL.Path, "/api/backup/"):
+		r.backupHTTP(w, req)
+	case strings.HasPrefix(req.URL.Path, "/api/platform"):
+		r.platformPanel(w, req)
+	case strings.HasPrefix(req.URL.Path, "/api/alerts"):
+		r.alertsPanel(w, req)
+	case strings.HasPrefix(req.URL.Path, "/api/media/"):
+		r.mediaHTTP(w, req)
 	case req.Method == http.MethodGet && req.URL.Path == "/api/soundbites":
 		r.soundbiteList(w)
 	case req.Method == http.MethodGet && req.URL.Path == "/api/pair":

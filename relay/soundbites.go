@@ -69,6 +69,14 @@ func newSoundbites(dir string) *soundbites {
 	return s
 }
 
+// reload reads the list again from disk (after a restore put new files there).
+func (s *soundbites) reload() {
+	fresh := newSoundbites(s.dir)
+	s.mu.Lock()
+	s.list = fresh.list
+	s.mu.Unlock()
+}
+
 func (s *soundbites) file(name string) string {
 	return filepath.Join(s.dir, strings.ToLower(name)+".wav")
 }

@@ -267,12 +267,24 @@
       try { item = JSON.parse(e.data); } catch (err) { return; }
       enqueue(item);
     };
+    es.addEventListener('alert', function (e) {
+      // alerts (follows, subscriptions, donations ...) arrive finished from the relay and are only drawn here
+      if (!alertView) return;
+      try { alertView.enqueue(JSON.parse(e.data)); } catch (err) { /* not an alert */ }
+    });
     es.onerror = function () {
       setStatus('Relay not reachable, retrying...', true);
       if (es.readyState === 2) { // closed by browser: reconnect ourselves
         setTimeout(connect, 3000);
       }
     };
+  }
+
+  var alertView = null;
+  if (window.SVAlert && document.getElementById('alertroot')) {
+    alertView = SVAlert.create(document.getElementById('alertroot'), {
+      mediaUrl: function (n) { return relay + '/alerts/media/' + encodeURIComponent(n) + '?id=' + encodeURIComponent(id); }
+    });
   }
 
   updateStats();

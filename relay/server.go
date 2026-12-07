@@ -169,8 +169,9 @@ type intro struct {
 
 // protocolVersion tells the extension which features this relay understands. Protocol 4: every call of the
 // extension is signed with the pairing secret (see sign.go), /info names the program (kind) and its version, and
-// no speed or format is sent.
-const protocolVersion = 4
+// no speed or format is sent. Protocol 5 adds the alert addresses (/v1/alerts/*) and the signed role check
+// (/v1/roles/check); the other calls are unchanged.
+const protocolVersion = 5
 
 // relayKind is the fixed program type this relay serves; the extension reads it from /info.
 const relayKind = "simplevoice"
@@ -247,10 +248,14 @@ type relay struct {
 	once     sync.Once
 	eng      *engine
 	voices   voiceStore
-	ffmpeg   string      // path of ffmpeg, "" if not installed
-	drafts   string      // recordings waiting for the user's review
-	sounds   *soundbites // sound clips played for :NAME: in a message (nil in tests that do not use them)
-	pairFile string      // the secret that lets the browser extension add soundbites from another computer
+	ffmpeg   string       // path of ffmpeg, "" if not installed
+	drafts   string       // recordings waiting for the user's review
+	sounds   *soundbites  // sound clips played for :NAME: in a message (nil in tests that do not use them)
+	media    *mediaMgr    // the media library and its converter (nil in tests that do not use it)
+	alerts   *alerts      // alert styles, OBS addresses and sending (nil in tests that do not use it)
+	conns    *connections // the logins to the platforms (nil when none is set up)
+	backups  *backupMgr   // backup and restore (nil in tests that do not use it)
+	pairFile string       // the secret that lets the browser extension add soundbites from another computer
 	fmtOnce  sync.Once
 	fmts     []string
 	timing   timingStore // step times of messages that carry "dbg" (test build)
@@ -312,6 +317,15 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	if path == "/kick/webhook" && r.conns != nil { // signed by Kick; checked inside
+		r.conns.webhook(w, req)
+		return
+	}
+	if path == "/kick/callback" {
+		r.kickCallback(w, req)
+		return
+	}
+
 	if r.handleNetwork(w, req, path) {
 		return
 	}
@@ -329,10 +343,13 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			w.Write(overlayJS)
 		}
 
+	case path == "/alerts" || strings.HasPrefix(path, "/alerts/"):
+		r.alertsPublic(w, req)
+
 	case strings.HasPrefix(path, "/v1/"):
 		r.v1(w, req)
 
-	case path == "/" || strings.HasPrefix(path, "/api/"):
+	case path == "/" || strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/panel/"):
 		r.panel(w, req)
 
 	case req.Method == http.MethodGet && path == "/info":

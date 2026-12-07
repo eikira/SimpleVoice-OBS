@@ -32,8 +32,8 @@ test('/info is open, names the program and the protocol', async () => {
   const r = await open('GET', '/info');
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.json.kind, 'simplevoice');
-  assert.strictEqual(r.json.protocol, 4);
-  assert.strictEqual(r.json.version, '1.1.0');
+  assert.strictEqual(r.json.protocol, 5);
+  assert.strictEqual(r.json.version, '1.2.0');
 });
 
 test('no secret, a wrong secret or a bare secret: /send and /status are refused and nothing is delivered', async () => {

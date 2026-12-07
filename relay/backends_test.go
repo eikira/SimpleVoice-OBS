@@ -107,9 +107,10 @@ def cuda(*cards):
     return N(is_available=lambda: len(cards) > 0, device_count=lambda: len(cards),
              get_device_name=lambda i: cards[i][0],
              get_device_properties=lambda i: N(major=cards[i][1], total_memory=cards[i][2] * GB))
-def xpu(*cards):
+def xpu(*cards):  # (name, memory in GB, PCI device number or None)
     return N(is_available=lambda: len(cards) > 0, device_count=lambda: len(cards),
-             get_device_name=lambda i: cards[i][0], get_device_properties=lambda i: N(total_memory=cards[i][1] * GB))
+             get_device_name=lambda i: cards[i][0],
+             get_device_properties=lambda i: N(total_memory=cards[i][1] * GB, **({"device_id": cards[i][2]} if len(cards[i]) > 2 else {})))
 def torch(c=None, x=None, mps=False):
     return N(cuda=c or cuda(), xpu=x or xpu(), backends=N(mps=N(is_available=lambda: mps)))
 def pick(**kw): return w.pick_device(torch(**kw))
@@ -121,10 +122,22 @@ assert pick(c=cuda(("NVIDIA GeForce RTX 3060", 8, 12), ("NVIDIA GeForce RTX 4090
 assert pick(c=cuda(("NVIDIA GeForce RTX 3060", 8, 12), ("NVIDIA GeForce RTX 3060 Ti", 8, 12)))[0] == "cuda:0", "a tie keeps the first"
 assert pick(c=cuda(("Tesla T4", 7, 16), ("A10", 8, 24)))[0] == "cuda:1", "compute capability 8 counts without RTX"
 # NVIDIA before Apple before Intel
-assert pick(c=cuda(("NVIDIA GeForce RTX 2070", 7, 8)), x=xpu(("Intel Arc A770", 16)))[0] == "cuda:0"
-assert pick(mps=True, x=xpu(("Intel Arc A770", 16))) == ("mps", "Apple GPU (MPS)")
-assert pick(x=xpu(("Intel Arc A380", 6), ("Intel Arc A770", 16))) == ("xpu:1", "Intel Arc A770")
-assert pick(x=xpu(("Intel Arc A750", 8)))[0] == "xpu:0"
+A770 = "Intel(R) Arc(TM) A770 Graphics"
+assert pick(c=cuda(("NVIDIA GeForce RTX 2070", 7, 8)), x=xpu((A770, 16)))[0] == "cuda:0"
+assert pick(mps=True, x=xpu((A770, 16))) == ("mps", "Apple GPU (MPS)")
+assert pick(x=xpu(("Intel(R) Arc(TM) A380 Graphics", 6), (A770, 16))) == ("xpu:1", A770)
+assert pick(x=xpu(("Intel(R) Arc(TM) A750 Graphics", 8)))[0] == "xpu:0"
+assert pick(x=xpu(("Intel(R) Arc(TM) B580 Graphics", 12)))[0] == "xpu:0"
+# cards that Setup refuses are never used: the small chip, and integrated graphics (which are also called Arc)
+assert pick(x=xpu(("Intel(R) Arc(TM) A380 Graphics", 6))) == (None, "")
+assert pick(x=xpu(("Intel(R) Arc(TM) Graphics", 16))) == (None, "")
+assert pick(x=xpu(("Intel(R) Arc(TM) Graphics", 16, 0x7D55))) == (None, "")
+assert pick(x=xpu(("Intel(R) Arc(TM) A380 Graphics", 6, 0x56A5))) == (None, "")
+assert pick(x=xpu(("Intel(R) Arc(TM) Graphics", 16), (A770, 8)))[0] == "xpu:1", "the iGPU has more memory but is refused"
+# the PCI device number decides when PyTorch reports it, whatever the name says
+assert pick(x=xpu(("Intel(R) Graphics", 16, 0x56A0)))[0] == "xpu:0"
+assert pick(x=xpu(("Intel(R) Graphics", 16, 0xE20B)))[0] == "xpu:0"
+assert pick(x=xpu((A770, 16, 0x7D55))) == (None, "")
 # a card whose properties cannot be read does not stop the choice
 bad = N(is_available=lambda: True, device_count=lambda: 2, get_device_name=lambda i: "RTX 2070" if i else "RTX 3060",
         get_device_properties=lambda i: (_ for _ in ()).throw(RuntimeError("no")) if i == 0 else N(major=7, total_memory=8 * GB))

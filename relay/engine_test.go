@@ -167,7 +167,7 @@ func TestVoicesModelsInfo(t *testing.T) {
 		t.Fatalf("models: %v", d)
 	}
 	info := get("/info")
-	if info["protocol"].(float64) != 4 || info["ok"] != true || info["kind"] != "simplevoice" {
+	if info["protocol"].(float64) != 5 || info["ok"] != true || info["kind"] != "simplevoice" {
 		t.Fatalf("info: %v", info)
 	}
 	resp, b := e.speak(t, `{"input":"hi","voice":"NoText"}`, nil)
@@ -1262,23 +1262,47 @@ func TestSaveConvertsToTheOfferedFormats(t *testing.T) {
 	}
 }
 
-// The Test section has a Generate button that always makes a new result, a separate Play/Stop
-// button, and Save; the voices are in a collapsible section; the page carries the new name.
-func TestPanelHasGenerateAndPlayAndCollapsibleVoices(t *testing.T) {
+// The panel follows the approved layout: the SIMPLEVOICE group above Settings, the media manager inside
+// PLATFORMS AND ALERTS, no "More" placeholder, tabs on Settings and Voices, a Generate button that always makes
+// a new result, a separate Play/Stop button, and a light/dark switch.
+func TestPanelFollowsTheApprovedLayout(t *testing.T) {
 	e := newEnv(t)
-	resp, _ := http.Get(e.srv.URL + "/")
-	b, _ := io.ReadAll(resp.Body)
-	page := string(b)
-	for _, want := range []string{`<h1>SimpleVoice OBS <span class="small" style="font-weight:400">Version ` + version + `</span></h1>`, `id="gen"`, `>Generate<`, `id="go"`, `id="save"`, `<details id="vdet">`} {
+	get := func(path string) string {
+		resp, err := http.Get(e.srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	page := get("/")
+	order := []string{`<b>SimpleVoice OBS</b><small>Version ` + version + `</small>`, `>SimpleVoice</div>`, `data-page="settings"`, `data-page="voices"`, `data-page="backup"`,
+		`>Platforms and alerts</div>`, `data-page="media"`, `data-page="rumble"`, `data-page="youtube"`, `data-page="twitch"`, `data-page="kick"`, `id="theme"`}
+	at := 0
+	for _, want := range order {
+		i := strings.Index(page[at:], want)
+		if i < 0 {
+			t.Fatalf("panel lacks %s (or has it out of order)", want)
+		}
+		at += i + len(want)
+	}
+	for _, want := range []string{`data-tab="pair"`, `data-tab="engine"`, `data-tab="list"`, `data-tab="add"`, `data-tab="test"`, `data-tab="sb"`, `id="gen"`, `>Generate<`, `id="go"`, `id="save"`, `href="/panel/panel.css"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("panel lacks %s", want)
 		}
 	}
-	if strings.Contains(page, ">Speak<") || strings.Contains(page, "<h1>OmniVoice Relay") {
-		t.Error("an old label is still there")
+	for _, old := range []string{"More to come", `<div class="grp">Media</div>`, ">Speak<", "<h1>OmniVoice Relay", "(beta)"} {
+		if strings.Contains(page, old) {
+			t.Errorf("an old label is still there: %s", old)
+		}
 	}
-	if !strings.Contains(page, "classList.toggle('off',off)") {
+	if !strings.Contains(get("/panel/panel_main.js"), "classList.toggle('off',off)") {
 		t.Error("unusable fields are not grayed out")
+	}
+	css := get("/panel/panel.css")
+	if !strings.Contains(css, `:root[data-theme="light"]`) || !strings.Contains(css, "--bg: #0f1216") {
+		t.Error("the panel is not dark by default with a light alternative")
 	}
 }
 

@@ -21,10 +21,10 @@ const base0 = { voice: 'v1', text: 'hello there', model: 'm' };
 test.before(async () => { R = await startRelay(); });
 test.after(() => R && R.stop());
 
-test('/info tells the protocol version (the extension needs 4)', async () => {
+test('/info tells the protocol version (the extension needs 4 or more)', async () => {
   const r = await request(R.base, 'GET', '/info');
-  assert.strictEqual(r.json.protocol, 4);
-  assert.strictEqual(r.json.version, '1.1.0');
+  assert.strictEqual(r.json.protocol, 5);
+  assert.strictEqual(r.json.version, '1.2.0');
 });
 
 test('intro, kind and maxQueue are passed on; the model of the intro is kept; its speed is not', async () => {

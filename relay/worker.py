@@ -157,11 +157,23 @@ class NoGPU(RuntimeError):
 # ---- speech engines ------------------------------------------------------------------------
 
 
+def intel_allowed(props, name):
+    """The Intel cards Setup accepts: the large Alchemist chip (A770, A750, A580 and the mobile A770M, A730M, A550M)
+    and Battlemage. Everything else is refused: the small and middle chips (A310, A380, ...) and all integrated
+    graphics, which are called "Intel(R) Arc(TM) Graphics". The PCI device number decides when PyTorch reports it;
+    otherwise the name does."""
+    dev = getattr(props, "device_id", None)
+    if isinstance(dev, int) and dev > 0:
+        return 0x56A0 <= dev <= 0x56A2 or 0x5690 <= dev <= 0x5692 or 0xE202 <= dev <= 0xE223
+    return re.search(r"Arc\(TM\) (A(770|750|580)|A(730|550)M|B\d{3})\b", name or "") is not None
+
+
 def pick_device(torch):
     """Which graphics device runs the voice model: (device, name), or (None, "") when there is none.
     With several cards the policy of Setup applies: NVIDIA before Apple before Intel; among NVIDIA cards one that
     Setup accepts (the name has RTX, or compute capability 8.0 or higher) comes first, then the one with the
-    most video memory; among Intel cards the one with the most video memory. The first one wins a tie."""
+    most video memory; among the Intel cards that Setup accepts the one with the most video memory.
+    The first one wins a tie. A card that Setup refuses is never used."""
     if torch.cuda.is_available():
         best, best_key = 0, None
         for i in range(torch.cuda.device_count()):
@@ -177,15 +189,19 @@ def pick_device(torch):
     if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
         return "mps", "Apple GPU (MPS)"  # Apple Silicon Macs
     if hasattr(torch, "xpu") and torch.xpu.is_available():  # Intel Arc (PyTorch build for Intel GPUs)
-        best, best_mem = 0, -1
+        best, best_mem = None, -1
         for i in range(torch.xpu.device_count()):
             try:
-                mem = torch.xpu.get_device_properties(i).total_memory
+                props = torch.xpu.get_device_properties(i)
+                if not intel_allowed(props, torch.xpu.get_device_name(i)):
+                    continue
+                mem = props.total_memory
             except Exception:
-                mem = 0
+                continue
             if mem > best_mem:
                 best, best_mem = i, mem
-        return "xpu:%d" % best, torch.xpu.get_device_name(best)
+        if best is not None:
+            return "xpu:%d" % best, torch.xpu.get_device_name(best)
     return None, ""
 
 

@@ -48,7 +48,7 @@ test('a wrong clock is refused with the relay time, so the extension can correct
   assert.ok(Math.abs(r.json.time - Date.now()) < 5000);
 });
 
-test('/info stays open and names protocol 4', async () => {
+test('/info stays open and names protocol 5', async () => {
   const r = await request(R.base, 'GET', '/info');
-  assert.strictEqual(r.json.protocol, 4);
+  assert.strictEqual(r.json.protocol, 5);
 });

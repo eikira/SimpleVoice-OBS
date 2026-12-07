@@ -19,6 +19,10 @@ does, so nothing else has to change.
 - **Works with the extension you already use.** The relay answers the same requests as VoiceStudio:
   `/overlay.html`, `/events`, `/send`, `/status`, `/info`, `/open-folder`, `/shutdown` and
   `/v1/audio/speech`, `/v1/audio/voices`, `/v1/models`. This relay serves SimpleVoice OBS only; the standalone VoiceStudio relay serves VoiceStudio only. Both use port 8787, so run only one at a time (each says so when the other holds the port).
+- **Left menu.** *SimpleVoice* (Settings, Voices & Soundbites, Backup & restore), *Media manager*, then *Platforms and alerts* (Rumble, YouTube, Twitch, Kick) (each with a status dot). Dark by default, with a small light/dark switch; the version is shown under the name. Settings holds only the pairing and the engine, as two tabs; Voices & Soundbites has its parts as tabs. Each platform page opens on its first tab, *Connection* (the API and the OBS address); the second tab, *Alerts*, has the alert rows (name and rule, style, an on/off switch, *Edit style*, *Test*) and *New event style*; the style editor is a page of its own.
+- **Media manager.** Your pictures, clips and sounds for alerts, kept in one folder, each with a small player on the left and its details on the right. Every file is checked, then converted once into a size OBS plays smoothly (see below).
+- **Alerts for four platforms.** Follows, subscriptions, gifts, donations and raids (what each platform gives) become on-screen alerts with your own look per platform and event, played in an OBS Browser Source. One address for all platforms together, or one per platform.
+- **Backup & restore.** Settings, voices, soundbites and media files in one zip (or one zip per part), optionally with an AES-256 password for the secrets.
 - **Mandatory pairing.** The relay makes and shows the secret and a pairing code (control panel, section Pairing). The extension needs it for everything it asks; the OBS page needs only its ID. The extension can never read or reset the secret.
 - **Private.** Everything runs on your PC. The relay listens on `127.0.0.1` (this PC only) unless you choose a network address for OBS or the extension on another computer (see below). The internet is used while installing (see below).
 
@@ -39,7 +43,7 @@ Every other card (GTX series, AMD, other Intel graphics) is refused with a short
 1. Download the zip for your system from the releases page and unzip it: `SimpleVoice-OBS-Setup-<version>-Windows.zip`, `-Linux.zip` or `-macOS.zip`.
 2. Start the Setup (Windows: double-click `SimpleVoice-OBS-Setup.exe`; Linux and macOS: make the file executable with `chmod +x` and run it), tick what you want (**Soundbites only (smallest)** unticks every voice engine: only sound clips for emotes will play, no speech), accept the licence note if the voice model is ticked, click **Install**. The size shown updates with what you tick.
 3. When it finishes, the control panel opens. Add a voice and press **Generate** in the Test section.
-4. In the **VoiceStudio+SimpleVoice OBS Connector** extension (0.3.5 or newer) open Settings, paste the **pairing code** (or the secret) from the control panel (section Pairing) into "Pairing with Speechrelay" and click **Connect**. It loads the voices and soundbites. Keep your OBS Browser Source URL as it is.
+4. In the **VoiceStudio+SimpleVoice OBS Connector** extension (0.4.0 or newer; 0.3.5 still speaks but shows no OBS addresses) open Settings, paste the **pairing code** (or the secret) from the control panel (section Pairing) into "Pairing with Speechrelay" and click **Connect**. It loads the voices and soundbites. Keep your OBS Browser Source URL as it is.
 
 Setup needs no administrator rights and does not send anything anywhere. Where it installs:
 
@@ -49,17 +53,62 @@ Setup needs no administrator rights and does not send anything anywhere. Where i
 | Linux | `~/.local/share/SimpleVoice-OBS` | Menu entry, desktop icon, start at login. If another computer cannot reach the relay, allow its port in the firewall (the control panel and the network page show the command). |
 | macOS | `~/Applications/SimpleVoice OBS.app` | Launcher app, desktop shortcut where possible, start at login. macOS may refuse an unsigned program at first (right-click, Open). |
 
-During install, Setup downloads from python.org (Linux and macOS: github.com), pypi.org, files.pythonhosted.org, download.pytorch.org (NVIDIA on Windows; for Intel the files are fetched by Setup itself through its local proxy), huggingface.co and github.com. The relay is designed to work offline after install (not verified on every setup).
+While running, the relay connects out only to the platforms you connect (Rumble, YouTube, Twitch, Kick) and to GitHub for the update check. During install, Setup downloads from python.org (Linux and macOS: github.com), pypi.org, files.pythonhosted.org, download.pytorch.org (NVIDIA on Windows; for Intel the files are fetched by Setup itself through its local proxy), huggingface.co and github.com. The relay is designed to work offline after install (not verified on every setup).
 
 **macOS is mostly untested.** The owner installed it on an Apple Silicon Mac and the test voices worked. Not tested: voice cloning, the extension together with the relay, the desktop shortcut, a second Mac, and Intel Macs (not supported).
 
-## Soundbites (beta)
+## Soundbites
 
-Soundbites work in the author's tests but have had little real-world use, so expect rough edges and tell us what breaks. They do not change how your voices and normal speech work.
+Play a sound clip for an emote written like `:choppa:` (Rumble style). In the control panel, page *Voices & Soundbites*, section *Soundbites*, give the emote name (without colons), choose a sound file (up to 15 seconds) and set a volume. A chat message with `:choppa:` plays the clip; text before and after it is spoken in the written order (speech, clip, speech) as one piece. A stereo clip stays stereo. Needs extension 0.3.2 or newer.
 
-Play a sound clip for an emote written like `:choppa:` (Rumble style). In the control panel, section *Soundbites (beta)*, give the emote name (without colons), choose a sound file (up to 15 seconds) and set a volume. A chat message with `:choppa:` plays the clip; text before and after it is spoken in the written order (speech, clip, speech) as one piece. A stereo clip stays stereo. Needs extension 0.3.2 or newer.
+**Add clips from the extension (also from another computer):** copy the *pairing secret* from the panel's Settings page into the extension's settings, paste the address of a Rumble or YouTube stream (or type the emote name), pick a sound, and press *Add as soundbite*. The extension can also play, rename and remove clips, and add a voice from a recording (graphics card engine only). Anyone who has the secret can add clips, so keep it to yourself; *New secret* replaces it.
 
-**Add clips from the extension (also from another computer):** copy the *pairing secret* from the same panel section into the extension's settings, paste the address of a Rumble or YouTube stream (or type the emote name), pick a sound, and press *Add as soundbite*. The extension can also play, rename and remove clips, and add a voice from a recording (graphics card engine only). Anyone who has the secret can add clips, so keep it to yourself; *New secret* replaces it.
+## Media manager
+
+Open *Media manager* in the left menu. Add files with the button or by dragging them in (several at once). Before anything is converted you see a check: what each file contains, which attributes are above the limits, and which platforms you tagged it for. Platform tags only help you filter and sort; they never restrict where a file can be used. Press the confirm button to start; you may rename the result first. One file is converted at a time, each with a progress bar and a cancel button; the others wait in line. A finished file gets a notice (*Done*) that fades away by itself after a few seconds; every notice also has an **X** to close it, and *Clear all* closes them all.
+
+**The list of files.** Every file has a player on the left: video and sound have start, pause, stop, a progress bar and a volume slider (one file plays at a time); a picture is simply shown big. A double click on the picture or video enters full screen; another double click or ESC returns. The details on the right show the type, size, picture size and frame rate, length, the codecs, the sound track, the bit rate, the change date and which alert styles use the file. *Show:* Rumble / YouTube / Twitch / Kick are the platform tags (they only filter), the row below it, *Type:* Video / Audio / Pictures, filters by kind. Sort by date, name, size or file type (video, sound, picture), up or down.
+
+What the manager makes (it never upscales and never raises a bitrate; lower values stay as they are):
+
+| Input | Result |
+|---|---|
+| Video | WebM (VP9), at most 1920x1080 (fitted inside, aspect ratio kept, even sizes), at most 60 frames per second and 5 Mbit/s (3 Mbit/s for videos up to 720 lines high, 1.5 Mbit/s up to 480 lines), 8-bit 4:2:0. Sound inside: Opus, 160 kbit/s at most, stereo, 48 kHz at most. A video that is not 16:9 and larger than the limit can be shrunk and cropped to 16:9. |
+| Sound | M4A (AAC), 192 kbit/s at most, stereo, 48 kHz at most (96 kHz becomes 48 kHz; 24 kHz with five channels becomes 24 kHz stereo). |
+| Picture | WebP, quality 95. A GIF becomes an animated WebP with the same frame rate and size limits. |
+
+Encoding is by software only (no graphics card is used). The information comes from ffmpeg itself (the one Setup installs); no extra tool is added. Files keep their real names, which are unique in the manager; **Rename** (a button before *Delete*) gives a file a new name (the ending stays; a name that exists is refused) and every alert style that uses the file follows. Deleting a file that a style uses asks first. Only the managed folder is ever served to OBS, and you can choose another folder (existing files are moved or left where they are, as you decide).
+
+Known limit: an animated WebP that you add and that is larger than the limits cannot be converted on ffmpeg builds that cannot read animated WebP (ffmpeg 6.x); use the GIF or video instead.
+
+## Platforms and alerts
+
+Each platform has its own page under *Platforms and alerts*: API connection, OBS addresses, and the alert styles. The relay connects **out** to a platform; keys and logins stay in a file only your user can read, are never given to the extension, to the panel pages or to OBS, and are only in a backup when you include the Secrets part (with a password). What a platform sends becomes an alert event; nothing can send a fake alert to the relay from outside, and a viewer's text is shown as plain text, never as code.
+
+| Platform | How it connects | What becomes an alert |
+|---|---|---|
+| Rumble | your Live Stream API key (the relay asks every 4 seconds) | follows, subscriptions, gifted subscriptions, tips (rants) |
+| YouTube | your own Google Cloud OAuth client (Client ID and secret), device login; the live chat is read every 10 seconds or slower (YouTube's daily quota applies) | new members, gifted memberships, Super Chats and Super Stickers |
+| Twitch | your own application's Client ID (public client), device login, EventSub | follows, subscriptions, gifts, cheers, raids |
+| Kick | OAuth with PKCE and a webhook that needs a PUBLIC address (for example a tunnel) | follows, subscriptions, gifts, kicks |
+
+A small mark next to each platform name shows red *no API* or a green link. *Alerts from this platform in OBS* is a master switch per platform (off by default); switching it on without a connection first warns and links to the connection. For the extension the relay can also check a chat name (signed call, the extension never receives a key): on Rumble and Twitch whether it is a subscriber or the channel's own account, on YouTube and Kick only whether it is the channel's own account (neither offers a public list of members or subscribers). Twitch needs the extra scope `channel:read:subscriptions`; connect again if it was missing.
+
+**Alert styles.** Per platform and event you can make several styles with a minimum amount (for example bits from 1000). A style has media (a clip, GIF, WebP, PNG, MP4, WebM or a picture) placed on a 16:9 stage, text with placeholders, a font (installed or uploaded), size, colors, a background box, outline, a multicolor border, an animation in and out, a duration, a sound and a queue. The editor offers only files from the media manager; if one is missing, an upload panel slides in inside the editor and your draft is kept. The controls on the right are a narrower column with their own scroll bar. Media and text boxes are placed in **%** of the stage or in **px** (the stage is 1920x1080; a switch changes the unit). Small symbol buttons (with a hover text) centre a box horizontally or vertically (media and text). *Fit width* and *Fit height* make the media as wide or as high as the stage **without stretching it**; if the other side then reaches beyond the picture it is cropped, which is up to you. The chain button *Keep proportions* is on by default; switch it off to stretch freely. Two padlock buttons (horizontal, vertical) stop a box from moving on that axis while you drag it; they are not saved. Under the picture one row of four buttons, *Style*, *Media*, *Text* and *Sound* (each with what it holds in brackets), chooses what the controls show. *Save style* saves and stays; *Back* returns to the alerts. A style is also saved by itself as soon as it has a name.
+
+**OBS addresses.** Add a Browser Source with the **global** address (all platforms) or one **platform** address. The addresses hold only an ID. The extension shows them too (after pairing) and *New ID* there asks the relay for a new one; you must paste the new address into your OBS sources again.
+
+**Rumble gifted subscriptions** come from the `gifted_subs` list of the Live Stream API (who bought, how many, which stream). Rumble's description does not name the time field of these entries, so the relay accepts any field that ends in `_on` or `_at`, and without a time it still recognises an entry by buyer, stream, total count and gift type. This was never tried against a real Rumble channel.
+
+**Not tested by the author:** Twitch, YouTube and Rumble against live accounts (for Rumble in particular the gifted subscriptions); Kick (including its webhook signature check, taken from community documentation). All four are tested against fake servers only. Please report what breaks.
+
+## Backup & restore
+
+Open *Backup & restore*. Tick what to save: Settings, Voices, Soundbites, Media manager files (all ticked by default) and, separately, **Secrets** (pairing secret, platform logins and keys). A rough total size is shown, and a small warning appears if you leave media out (styles would point to nothing). Download one zip or one zip per part. Everything is compressed.
+
+If Secrets are included you must enter a password twice (at least 10 characters with a capital letter, a digit and a special character) and press *Create*; the download button appears only after you confirm the password again. Every file in a zip made with a password is encrypted with AES-256 (the WinZip method, which 7-Zip and most zip programs open; not verified with 7-Zip by the author); only a small manifest stays readable so a restore knows what it is looking at. **Without the password nothing can restore the secrets; there is no recovery.** Passwords with letters outside plain ASCII may not open in other zip programs.
+
+*Restore* takes such a zip, checks it (names, sizes, version), makes an automatic safety backup of what you have now, and then overwrites same-named files and settings. A backup holds the OBS addresses (in Settings); an unencrypted backup therefore shows them.
 
 ## Another computer: listening address
 
@@ -94,7 +143,7 @@ To remove everything, open the Setup again and use **Uninstall**, or use Windows
 |---|---|
 | **SimpleVoice OBS** | this whole product |
 | **SimpleVoice OBS Relay** | the background program (`SimpleVoiceOBSRelay.exe`) |
-| **VoiceStudio+SimpleVoice OBS Connector** | the Chrome/Firefox extension, version 0.3.5 or newer |
+| **VoiceStudio+SimpleVoice OBS Connector** | the Chrome/Firefox extension, version 0.4.0 or newer recommended |
 | **VoiceStudio OBS Connector Relay** | the separate standalone relay for VoiceStudio. SimpleVoice OBS is a replacement for it that also brings its own voices. |
 | **OmniVoice**, **Kokoro** | the voice models used by the graphics card and processor engine |
 
@@ -105,9 +154,14 @@ You need Go 1.24 or newer and a POSIX shell (Linux, macOS, or Git Bash on Window
 ```
 ./test.sh     # vet, tests with the race detector, Windows compile check, extension protocol tests
 ./build.sh    # writes dist/SimpleVoice-OBS-Setup.exe
+sh package.sh # all three download zips into dist/ (also: sh package.sh windows | linux | mac)
 ```
 
-The code uses only the Go standard library and Python for the engine worker. The layout, design decisions and the hard-won
+### Build on GitHub (Actions)
+
+Under *Actions* in the repository there are three workflows, `Build SimpleVoice OBS for Linux`, `... for macOS` and `... for Windows`. **None of them starts by itself** (no push, tag or upload starts anything); open one in the left list, press *Run workflow* and choose. Each builds that system's download from the source in the repository and attaches the zip to the run (*Artifacts*). When the build is done, a **draft** release `v<version>` appears on the *Releases* page (or is filled, if one exists) with the matching entry of `CHANGELOG.md` as its description and the zip attached; nothing is published until you press *Publish release*. Start the three one after another, not at the same moment, when you want all of them in one draft. The tests run in the Linux workflow (tick box). These workflows were written without being able to run them on GitHub; if one fails, the log of the failed step says why.
+
+The code uses only the Go standard library and Python for the engine worker, with one exception: a small vendored copy of an AES zip writer and reader (`internal/aeszip`, MIT and BSD licences, see the notices) for the encrypted backup. Nothing is downloaded when you build. The layout, design decisions and the hard-won
 lessons are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [AGENTS.md](AGENTS.md).
 The tests cannot run the real voice models: they use a fake engine. What was verified on real hardware is listed in [CHANGELOG.md](CHANGELOG.md).
 

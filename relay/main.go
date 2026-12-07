@@ -29,7 +29,7 @@ import (
 //go:embed worker.py
 var workerPy []byte
 
-const version = "1.1.0"
+const version = "1.2.0"
 
 // minExtension is the oldest browser extension this version is made for; the panel tells the user to update an older one.
 const minExtension = "0.3.5"
@@ -299,7 +299,18 @@ func main() {
 	r.ffmpeg = findFFmpeg(cfg.engineDir, cfg.ffmpeg)
 	r.drafts = filepath.Join(dataDir(), "drafts")
 	r.sounds = newSoundbites(filepath.Join(dataDir(), "soundbites"))
+	mediaDir := readSettings()["MEDIADIR"]
+	if mediaDir == "" || !filepath.IsAbs(mediaDir) {
+		mediaDir = filepath.Join(dataDir(), "media")
+	}
+	r.media = newMediaMgr(r.ffmpeg, mediaDir, filepath.Join(dataDir(), "media-incoming"))
+	r.alerts = newAlerts(filepath.Join(dataDir(), alertsFile), r.hub, r.media.exists)
+	r.media.usedBy = r.alerts.usedBy
+	r.media.renamed = r.alerts.renameMedia
+	r.conns = newConnections(filepath.Join(dataDir(), "platform-keys.json"), func(e alertEvent) { r.alerts.emit(e) })
+	r.conns.startAll()
 	r.pairFile = filepath.Join(dataDir(), "pairing-secret.txt")
+	r.backups = newBackupMgr(r, filepath.Join(dataDir(), "backup-work"))
 	r.pairSecret() // made the first time, so the panel and the extension always find one
 	eng.start()
 	var ln net.Listener
