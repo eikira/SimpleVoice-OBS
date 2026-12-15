@@ -8,6 +8,7 @@
 __pycache__/
 *.pyc
 /relay-test
+/relay-test.exe
 .DS_Store
 Thumbs.db
 /relay/simplevoice-obs-relay
