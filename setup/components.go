@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) eikira
 
 package main
@@ -142,7 +142,7 @@ func detectMac() hardware {
 		}
 	}
 	if h.VRAMMB > 0 && h.VRAMMB < 12000 {
-		h.Info = fmt.Sprintf("%s, %.0f GB memory. Less than 16 GB: the cloning engine may be slow or run out of memory. The processor engine is the safe choice.", h.Name, float64(h.VRAMMB)/1024)
+		h.Info = fmt.Sprintf("%s, %.0f GB memory. That is not much: the cloning engine may be slow or run out of memory. The processor engine is the safe choice.", h.Name, float64(h.VRAMMB)/1024)
 	} else {
 		h.Info = fmt.Sprintf("%s, %.0f GB memory. Should work.", h.Name, float64(h.VRAMMB)/1024)
 	}

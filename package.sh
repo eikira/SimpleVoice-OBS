@@ -26,7 +26,7 @@ pack() { # pack <script> <installer file> <zip suffix>
   echo "dist/SimpleVoice-OBS-Setup-$VER-$3.zip"
 }
 mkdir -p dist
-[ "$WHICH" = all ] || [ "$WHICH" = windows ] && pack build.sh SimpleVoice-OBS-Setup.exe Windows
-[ "$WHICH" = all ] || [ "$WHICH" = linux ] && pack build-linux.sh SimpleVoice-OBS-Setup-linux-amd64 Linux
-[ "$WHICH" = all ] || [ "$WHICH" = mac ] && pack build-mac.sh SimpleVoice-OBS-Setup-macOS-arm64 macOS
+[ "$WHICH" = all ] || [ "$WHICH" = windows ] && pack windows/build.sh SimpleVoice-OBS-Setup.exe Windows
+[ "$WHICH" = all ] || [ "$WHICH" = linux ] && pack linux/build.sh SimpleVoice-OBS-Setup-linux-amd64 Linux
+[ "$WHICH" = all ] || [ "$WHICH" = mac ] && pack macos/build.sh SimpleVoice-OBS-Setup-macOS-arm64 macOS
 true

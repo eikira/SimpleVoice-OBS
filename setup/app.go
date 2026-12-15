@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) eikira
 
 package main
@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 )
 
 // The relay program itself travels inside setup.exe, so one file installs everything.
@@ -22,7 +23,7 @@ var payload embed.FS
 const (
 	appName = "SimpleVoice OBS"
 	// setupBuild numbers the test builds of the installer. It shows in the window, the log, the Apps list and the file name.
-	setupBuild = "1.2.0"
+	setupBuild = "1.2.2"
 	regUninst  = `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\SimpleVoiceOBS`
 	runValue   = "SimpleVoiceOBS"
 	regRun     = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
@@ -58,15 +59,89 @@ func (i *installer) ownedOutside() []string {
 }
 
 // stopApp asks a running relay to close, so its files can be replaced or removed.
-func (i *installer) stopApp(ctx context.Context) {
+// It returns false when the relay was still running after a short wait.
+func (i *installer) stopApp(ctx context.Context) bool {
 	if _, err := os.Stat(i.appExe()); err == nil {
 		i.shell(ctx, nil, func(string) {}, i.appExe(), "--stop")
+		return waitUnused(ctx, i.appExe(), stopWait)
 	}
+	return true
+}
+
+// stopWait is how long Setup waits for a relay it asked to close; a variable so tests can shorten it.
+var stopWait = 5 * time.Second
+
+// waitUnused waits until path can be opened for writing, which fails while the program is still
+// running (Linux: "text file busy"; Windows: sharing violation). It gives up after limit: the
+// files are then replaced with replaceFile, which also works under a running program. It
+// returns false when the program was still running after limit.
+func waitUnused(ctx context.Context, path string, limit time.Duration) bool {
+	end := time.Now().Add(limit)
+	for {
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err == nil {
+			f.Close()
+			return true
+		}
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+			return true // not a running program: nothing to wait for (a failure to write is reported when the file is replaced)
+		}
+		if !time.Now().Before(end) || ctx.Err() != nil {
+			return false
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// replaceFile writes data to a new file next to path and renames it over path. A program that is
+// running from path keeps its old file (Linux and macOS) or can be renamed away (Windows), so
+// this works where writing into the file itself fails with "text file busy".
+func replaceFile(path string, data []byte, mode os.FileMode) error {
+	return replaceWith(path, mode, func(w io.Writer) error { _, err := w.Write(data); return err })
+}
+
+func replaceWith(path string, mode os.FileMode, fill func(io.Writer) error) error {
+	tmp := path + ".new"
+	os.Remove(path + ".old") // left by an earlier replace on Windows
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	if err := fill(out); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Chmod(tmp, mode); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		// Windows will not replace a running program, but lets it be renamed.
+		old := path + ".old"
+		if err2 := os.Rename(path, old); err2 != nil {
+			os.Remove(tmp)
+			return err
+		}
+		if err2 := os.Rename(tmp, path); err2 != nil {
+			os.Rename(old, path)
+			os.Remove(tmp)
+			return err2
+		}
+		os.Remove(old) // fails while it still runs; removed at the next install or uninstall
+	}
+	return nil
 }
 
 // installProgram puts the relay program, the licence texts and the uninstaller into the folder.
 func (i *installer) installProgram(ctx context.Context) error {
-	i.stopApp(ctx)
+	if !i.stopApp(ctx) {
+		i.logf("The earlier relay is still running. The new version is installed anyway; close the running relay and start SimpleVoice OBS again to use it.")
+	}
 	if err := os.MkdirAll(i.dir, 0o755); err != nil {
 		return err
 	}
@@ -79,7 +154,7 @@ func (i *installer) installProgram(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(f.to, b, 0o755); err != nil {
+		if err := replaceFile(f.to, b, 0o755); err != nil {
 			return err
 		}
 	}
@@ -106,15 +181,7 @@ func copyFile(from, to string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(to, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	return replaceWith(to, 0o755, func(w io.Writer) error { _, err := io.Copy(w, in); return err })
 }
 
 // The Start menu entry always; the desktop one only if chosen. Windows knows where the user's

@@ -1,9 +1,9 @@
 THIRD-PARTY NOTICES for SimpleVoice OBS
 ===================================
 
-SimpleVoiceOBSRelay.exe contains the Go standard library and runtime (https://go.dev), used under
-the license below, and a small vendored copy of an AES zip library (see the end of this file). No other
-third-party code is compiled into it.
+The relay programs (SimpleVoiceOBSRelay.exe on Windows, SimpleVoiceOBSRelay on Linux and macOS) and the Setup programs contain the Go standard library and runtime (https://go.dev), used under
+the license below, and the relay a small vendored copy of an AES zip library (see the end of this file). No other
+third-party code is compiled into them.
 
 The installer additionally contains, unchanged and each under its own license:
   - Python 3.11 (PSF License), https://www.python.org

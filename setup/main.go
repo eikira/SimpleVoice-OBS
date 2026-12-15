@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) eikira
 
 // Command setup is the one installer for SimpleVoice OBS: it installs the relay program, Python,
@@ -328,6 +328,7 @@ func main() {
 		return h
 	}
 	s.launch = inst.launch
+	s.pres = newPresence(nil) // before the server starts: the handlers read it from the first request on
 	go http.Serve(ln, s.handler())
 
 	// An earlier setup run that is still around (closed window, no exit) is ended first. Only for the real
@@ -337,7 +338,6 @@ func main() {
 		removeOldProfiles()
 	}
 	profile, _ := os.MkdirTemp("", profileName)
-	s.pres = newPresence(nil)
 	window := appWindow("http://"+s.host+"/", profile)
 	go setMacTerminalHidden(true) // macOS: the Terminal window it runs in is minimised, the page does the talking
 	tick := time.NewTicker(time.Second)

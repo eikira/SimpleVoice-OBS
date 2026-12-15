@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) eikira
 
 package main
@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -103,7 +104,7 @@ func TestMacPaths(t *testing.T) {
 func TestRegisterAndUnregisterMac(t *testing.T) {
 	asMac(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	os.MkdirAll(filepath.Join(home, "Desktop"), 0o755)
 	i := newInstaller(filepath.Join(home, "Library", "SimpleVoice-OBS"), func(string) {})
 	i.opts = options{Desktop: true, Autostart: true}
@@ -135,7 +136,7 @@ func TestRegisterAndUnregisterMac(t *testing.T) {
 func TestRegisterMacWithoutOptionalParts(t *testing.T) {
 	asMac(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	i := newInstaller(filepath.Join(home, "Library", "SimpleVoice-OBS"), func(string) {})
 	if err := i.register(context.Background()); err != nil {
 		t.Fatal(err)
@@ -158,7 +159,7 @@ func TestMacShellQuoting(t *testing.T) {
 func TestMacFullFlowAndUninstall(t *testing.T) {
 	asMac(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	pyTgz, _ := os.ReadFile(makeTgz(t, []tar.Header{
 		{Name: "python/bin/python3.11", Typeflag: tar.TypeReg, Mode: 0o755},
 		{Name: "python/bin/python3", Typeflag: tar.TypeSymlink, Linkname: "python3.11"},
@@ -237,7 +238,7 @@ func TestMacFullFlowAndUninstall(t *testing.T) {
 	}
 	// the relay program is embedded; the test payload may hold empty stand-ins
 	if _, err := payload.ReadFile("payload/" + appExeName); err != nil {
-		t.Skip("payload for the Mac build is not present (run build-mac.sh first)")
+		t.Skip("no payload/SimpleVoiceOBSRelay (the Mac build script deletes it after building the installer); put a Mac relay program there to run this test")
 	}
 	if err := i.run(context.Background()); err != nil {
 		t.Fatalf("%v\n%s", err, strings.Join(logs, "\n"))
@@ -304,9 +305,12 @@ func asLinux(t *testing.T) {
 }
 
 func TestLinuxPathsRegisterAndUnregister(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("checks a Linux desktop entry and unix file modes; run on Linux")
+	}
 	asLinux(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	os.MkdirAll(filepath.Join(home, "Desktop"), 0o755)
 	i := newInstaller(filepath.Join(home, ".local", "share", "SimpleVoice-OBS"), func(string) {})
 	if i.pythonExe() != filepath.Join(i.dir, "runtime", "python", "bin", "python3") || i.pythonURL != linuxPythonURL || i.pythonSHA != linuxPythonSHA {
@@ -362,4 +366,13 @@ func TestLinuxArmIsRefused(t *testing.T) {
 	if err := i.installPython(context.Background()); err == nil || !strings.Contains(err.Error(), "Intel/AMD") {
 		t.Fatalf("%v", err)
 	}
+}
+
+// setHome points the home folder at a test folder. os.UserHomeDir reads USERPROFILE on Windows and HOME elsewhere;
+// setting only HOME made these tests write desktop entries, autostart entries, LaunchAgents and .app folders
+// into the real profile when they ran on Windows.
+func setHome(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 }

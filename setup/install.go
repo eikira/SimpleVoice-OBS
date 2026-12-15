@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) eikira
 
 package main
@@ -379,6 +379,10 @@ func (i *installer) removeOwned(withVoices bool) error {
 		}
 		i.logf("Removed " + f)
 	}
+	for _, f := range []string{i.appExe(), i.uninstallExe()} { // left by replaceFile while a program was running
+		os.Remove(f + ".old")
+		os.Remove(f + ".new")
+	}
 	os.Remove(i.dir) // only works when empty
 	return nil
 }
@@ -387,7 +391,9 @@ func mustExe() string { p, _ := os.Executable(); return p }
 
 func (i *installer) uninstall(deleteVoices bool) error {
 	ctx := context.Background()
-	i.stopApp(ctx)
+	if !i.stopApp(ctx) {
+		i.logf("The relay is still running and could not be closed from here. Its files are removed; close it yourself (it does not start again).")
+	}
 	i.unregister(ctx)
 	if err := i.removeOwned(deleteVoices); err != nil {
 		return err
