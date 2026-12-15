@@ -5,6 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
 const fs = require('fs');
+const TMP_DIRS = []; // every temporary folder this file makes; removed when the test process ends
+process.on('exit', () => { for (const d of TMP_DIRS) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* a temp folder; the OS cleans it later */ } } });
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -12,9 +14,16 @@ const BIN = process.env.RELAY_BIN || path.join(__dirname, '..', 'relay-test');
 const SKIP = process.platform === 'win32';
 const OPENER = process.platform === 'darwin' ? 'open' : 'xdg-open';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// waits until the fake file manager has written its log (up to 5 s) instead of guessing a delay
+async function logText(file) {
+  for (let i = 0; i < 50 && !fs.existsSync(file); i++) await wait(100);
+  await wait(50);
+  return fs.readFileSync(file, 'utf8');
+}
 
 function sandbox() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-net-'));
+  TMP_DIRS.push(dir);
   const app = path.join(dir, 'app');
   fs.mkdirSync(app);
   const bin = path.join(app, 'relay');
@@ -140,6 +149,5 @@ test('--open-network opens the page of this relay', { skip: SKIP }, async () => 
   const sb = sandbox();
   const r = await cli(sb, ['--open-network', '--port', '9321']);
   assert.strictEqual(r.status, 0);
-  await wait(300);
-  assert.match(fs.readFileSync(sb.log, 'utf8'), /http:\/\/127\.0\.0\.1:9321\/network/);
+  assert.match(await logText(sb.log), /http:\/\/127\.0\.0\.1:9321\/network/);
 });

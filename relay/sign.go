@@ -37,7 +37,7 @@ const (
 )
 
 // bigBodyPaths are the only calls that may carry a large body.
-var bigBodyPaths = []string{"/v1/soundbites/add", "/v1/voices/upload"}
+var bigBodyPaths = []string{"/v1/soundbites/add", "/v1/voices/draft"}
 
 func signedBodyLimit(path string) int64 {
 	for _, p := range bigBodyPaths {

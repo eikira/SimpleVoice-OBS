@@ -147,6 +147,10 @@ func (f *File) Open() (rc io.ReadCloser, err error) {
 	if f.IsEncrypted() {
 
 		if f.ae == 0 {
+			// an entry flagged as encrypted without a password set must fail, not panic
+			if f.password == nil {
+				return nil, ErrPassword
+			}
 			if r, err = ZipCryptoDecryptor(rr, f.password()); err != nil {
 				return
 			}

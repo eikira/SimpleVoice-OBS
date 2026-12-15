@@ -15,8 +15,10 @@ SimpleVoice OBS has three parts that ship together in one installer.
 |---|---|
 | `relay/` | The relay program (Go, standard library only) and the engine worker `worker.py` |
 | `setup/` | The installer (Go, standard library only). It embeds the relay exe, `worker.py` and the licence files from `setup/payload/` |
-| `docs/` | This file |
-| `build.sh`, `test.sh` | Build and check everything |
+| `docs/` | This file; `docs/design/` holds the approved panel mockups and the checklist the panel must keep |
+| `windows/`, `linux/`, `macos/` | One `build.sh` each: builds the Setup for that system (the OS-specific scripts live in their own folder) |
+| `test.sh`, `package.sh` | Check everything; build the three download zips (`package.sh` calls the three `build.sh`) |
+| `.github/workflows/` | Two manual workflows: self-hosted runner and GitHub-hosted runner |
 
 ## The relay (`relay/`)
 
@@ -26,13 +28,13 @@ SimpleVoice OBS has three parts that ship together in one installer.
 | `server.go` | The extension and OBS protocol: `/overlay.html`, `/overlay.js`, `/events` (SSE), `/send`, `/status`, `/info`, `/open-folder`, `/shutdown`. `protocolVersion = 5` (4: signed calls; 5: role check and address calls). |
 | `soundbites.go`, `soundbites_http.go` | Soundbites: clip library (`soundbites/` in the data folder), splitting a message at `:name:`, joining speech and clips into one WAV, panel API `/api/soundbites*`, public list `/v1/soundbites`, the pairing secret (`pairing-secret.txt`) and pairing code (`SVOBS1-...`). Extension calls (`/v1/soundbites/add`, `play`, `rename`, `delete`, `pair`) are signed with the secret (`Authorization: SV4 ...`, see `sign.go`). |
 | `speech.go` | VoiceStudio-compatible API (`/v1/audio/speech`, `/v1/audio/voices` (`{id, name, min_speed}`), `/v1/models`) and the panel API (`/api/...`). |
-| `voices_remote.go` | The extension adds a voice: `/v1/voices/upload`, `draft`, `draft/state`, `save`, `discard` (pairing secret needed; one recording at a time). |
+| `voices_remote.go` | The extension adds a voice: `GET /v1/voices/upload` (is uploading possible), `POST draft` (the recording; the only voice call with a large body limit), `GET draft/state`, `POST save`, `POST discard` (pairing secret needed; one recording at a time). |
 | `network.go`, `probe.go`, `gateway_*.go`, `proc_*.go` | Listening address (adapter list, `/network` page), the one firewall probe at start, restart after a port change. |
 | `engine.go` | Starts, supervises and talks to `worker.py`. States: starting, ready, error. Modes: `auto`, `gpu`, `cpu`. Automatic fallback to the processor engine when the graphics card engine fails. |
 | `voices.go` | The voices folder: a voice is `Name.wav` plus `Name.txt` (the exact words). Import checks, rename, listing. |
 | `audio.go` | ffmpeg: convert imports to mono WAV, and save formats (MP3, WAV, FLAC, AAC: mono, 24 kHz). |
 | `tray_windows.go`, `tray_other.go` | Tray icon, menu, autostart, log, data folder (`%LOCALAPPDATA%\SimpleVoiceOBS`). |
-| `panel.html` and `panel_nav.js`, `panel_media.js`, `panel_platform.js`, `panel_alerts.js`, `panel_backup.js` | The control panel: one page with a left menu (SimpleVoice, Media manager, Platforms and alerts, More). The scripts are embedded (`panelScripts`) and served as `/panel/<name>.js`. No libraries. |
+| `panel.html` and `panel_nav.js`, `panel_media.js`, `panel_platform.js`, `panel_alerts.js`, `panel_backup.js` | The control panel: one page with a left menu (SimpleVoice, Media manager, Platforms and alerts; there is no "More" entry). The scripts are embedded (`panelScripts`) and served as `/panel/<name>.js`. No libraries. |
 | `media.go`, `media_run.go`, `media_webp.go` | Media manager: what a file is (`ffmpeg -i`), the rules, the queue (one ffmpeg at a time), progress, cancel, folder, `/api/media/*`; the animated-WebP header reader. |
 | `alerts.go`, `alerts_http.go`, `alerts.html`, `alert.js` | Alerts: styles, OBS addresses (IDs), limits; `/api/alerts*`, signed `/v1/alerts/*`, `/overlay.html?id=` (global), `/alerts?id=` (per platform), `/alerts/media/<name>?id=`. |
 | `platforms.go`, `platforms_oauth.go`, `platform_twitch.go`, `platform_youtube.go`, `platform_kick.go`, `platforms_http.go`, `ws.go` | Platform connections (the relay connects out): keys in `platform-keys.json`, device logins, loops, Kick's webhook, a small WebSocket client; `/api/platform*`. |
@@ -71,7 +73,7 @@ The control panel and all `/api/` calls above answer this computer only (`isLoca
 ## The worker (`relay/worker.py`)
 
 A `ThreadingHTTPServer` on `127.0.0.1` with the header `X-Worker-Token`. Endpoints: `/health`, `/voices`, `/speak`, `/transcribe`.
-Backends: `OmniBackend` (GPU, fp16, cloning), `KokoroBackend` (CPU, ONNX), `FakeBackend` (tests, `OMNIVOICE_FAKE=1`; also `_NOGPU`, `_FAIL`, `_SLOW`).
+Backends: `OmniBackend` (graphics card: CUDA, Apple MPS or Intel XPU, fp16, cloning), `MlxBackend` (Apple GPU through MLX, macOS; its packages and model sit in their own folder and it is the default engine there with a fallback to `OmniBackend`), `KokoroBackend` (CPU, ONNX), `FakeBackend` (tests, `OMNIVOICE_FAKE=1`; also `_NOGPU`, `_FAIL`, `_SLOW`).
 It also makes the sample voices (`--make-starters <dir> --kokoro <dir> --only A,B`).
 
 Important behaviours:
@@ -112,12 +114,21 @@ Data folder files besides the log and voices: `pairing-secret.txt`, `alerts.json
 
 Install folder (Windows) `%LOCALAPPDATA%\SimpleVoice-OBS`; the relay's data folder is `%LOCALAPPDATA%\SimpleVoiceOBS` (log, engine script, soundbites, pairing secret). Mac and Linux: see the README.
 
-### Graphics card rule
-`detectGPU` asks `nvidia-smi` for name, memory and `compute_cap`. The bundled PyTorch supports compute capability **7.0 and newer**
-(GTX 16 series, RTX 20 series and up). No usable card means: processor engine only, no PyTorch, no OmniVoice, no Whisper, no sample voice list
-(enforced in `handleStart`, not only on the page). Below 6 GB video memory only a warning is shown.
+### Graphics card rule (code: `setup/gpu.go`, tests `gpu_test.go`)
+One installer for every PC; the cards are looked at while it runs.
+- **NVIDIA** (`detectGPU` asks `nvidia-smi` for name, memory and `compute_cap`): allowed when the name contains "RTX" or the compute capability is 8.0 or higher (GTX 16 and RTX 20 both report 7.5, so the name decides). GTX 16 and older and MX cards are refused. No video memory minimum.
+- **Intel**: by PCI device number only (names fail: the iGPU of a Core Ultra is called "Intel(R) Arc(TM) Graphics"). Allowed: 0x56A0 to 0x56A2, 0x5690 to 0x5692 and the Battlemage block 0xE202 to 0xE223. Everything else is refused.
+- **Mac**: the Apple GPU (MPS, or MLX when ticked); 16 GB of memory or more is recommended and Setup warns below 12 GB.
+- `pickGPU` takes the best allowed card (NVIDIA before Intel, then most memory). A refused card gets one short line in Setup and the processor engine is installed: no PyTorch, no OmniVoice, no Whisper, no sample voice list (enforced in `handleStart`, not only on the page).
+- The engine worker's own `pick_device` (`relay/worker.py`) is a separate, simpler choice: it takes the CUDA device with the most memory, else MPS, else XPU. On a PC with both a refused NVIDIA card and an allowed Intel card the two can disagree; this is an open item.
 
-### The inventory (`inventory.json`)
+### Replacing files under a running relay (setup/app.go)
+Setup never writes into the relay program or the uninstaller in place: eplaceFile / eplaceWith write <name>.new, set the mode and rename it over the old file.
+Linux refuses to open a running program for writing ("text file busy", the 1.2.1 failure), but renaming over it works and the old process keeps its old file; macOS allows both;
+on Windows the rename over a running program fails, so the old file is renamed to <name>.old first (removed at the next install or uninstall). stopApp asks the relay to
+close (--stop) and waitUnused waits up to stopWait (5 s) until the file can be opened for writing; a relay that is still running afterwards (other port, other user) is reported in the log, not an error.
+
+### The inventory (inventory.json)
 Written after a successful install: the build number, the files Setup placed (relative paths), the sample voices Setup made with the SHA-256 of their `.wav` and `.txt`,
 and the voices chosen last time. Rules:
 1. An update removes files that the old inventory lists and the new build does not ship, only inside the install folder.

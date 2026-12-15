@@ -14,7 +14,7 @@ import (
 
 func TestClassifyIP(t *testing.T) {
 	cases := map[string]string{
-		"192.168.1.20": "lan", "10.10.10.5": "lan", "172.16.0.1": "lan", "172.31.255.1": "lan",
+		"192.168.1.20": "lan", "10.0.0.5": "lan", "172.16.0.1": "lan", "172.31.255.1": "lan",
 		"172.15.0.1": "public", "172.32.0.1": "public", "20.1.2.3": "public", "8.8.8.8": "public",
 		"100.64.0.1": "shared", "100.127.255.1": "shared", "100.128.0.1": "public",
 		"169.254.1.1": "", "127.0.0.1": "", "224.0.0.1": "", "0.0.0.0": "",
@@ -101,13 +101,12 @@ func TestDialHost(t *testing.T) {
 func TestNetworkEndpoints(t *testing.T) {
 	defer fakeAdapters([]adapterAddr{{Address: "192.168.1.20", Adapter: "Ethernet", Kind: "lan"}, {Address: "10.8.0.2", Adapter: "tun0", Kind: "lan", Virtual: true}})()
 	dir := t.TempDir()
-	os.Setenv("RELAY_NO_RESTART", "1")
-	defer os.Unsetenv("RELAY_NO_RESTART")
+	t.Setenv("RELAY_NO_RESTART", "1")
 	// keep settings.txt out of the source folder: the config folder is the fallback, but writeSetting
 	// tries the program folder first, so point both to the temp dir through HOME / APPDATA.
-	os.Setenv("XDG_CONFIG_HOME", dir)
-	os.Setenv("HOME", dir)
-	os.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("APPDATA", dir)
 	exe, _ := os.Executable()
 	primary := filepath.Join(filepath.Dir(exe), "settings.txt")
 	if _, err := os.Stat(primary); err == nil {

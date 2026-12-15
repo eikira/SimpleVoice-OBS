@@ -742,6 +742,12 @@ func (a *alerts) emit(e alertEvent) (listeners int, why string) {
 	}
 	e = cleanEvent(e)
 	a.mu.Lock()
+	if a.lockedLocked(e.Platform) {
+		// The platform's switch in the panel is off: nothing from it is shown in OBS.
+		// The event is not remembered, so it counts normally once the platform is unlocked.
+		a.mu.Unlock()
+		return 0, "locked"
+	}
 	first := a.firstTime(e)
 	ok := first && a.allow(e.Platform)
 	a.mu.Unlock()

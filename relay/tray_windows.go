@@ -363,7 +363,7 @@ func runUI(r *relay, cfg config) {
 		}
 		add(autoFlags, idAuto, "Start with Windows")
 		add(mfSeparator, 0, "")
-		add(mfString|mfGrayed|mfDisabled, 101, "Free and open source (GPL-3.0)")
+		add(mfString|mfGrayed|mfDisabled, 101, "Free and open source (GPL-3.0-or-later)")
 		add(mfString, idExit, "Stop relay and exit")
 		var pt point
 		pGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))

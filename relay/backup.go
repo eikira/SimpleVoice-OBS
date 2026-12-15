@@ -930,6 +930,9 @@ func (b *backupMgr) safetyBackup(staged []stagedFile, roots map[string]string, s
 	}
 	var werr error
 	for _, s := range staged {
+		if werr != nil { // the cases below `continue`, so an earlier error must stop the loop here, not be overwritten
+			break
+		}
 		var cur string
 		switch {
 		case s.section == "settings" && s.name == "settings.txt":

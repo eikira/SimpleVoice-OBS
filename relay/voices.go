@@ -42,7 +42,22 @@ func validName(n string) bool {
 	return nameRe.MatchString(n) && !strings.HasSuffix(n, ".") && !strings.HasSuffix(n, " ") && !reserved.MatchString(n)
 }
 
-func (s voiceStore) wavPath(n string) string { return filepath.Join(s.dir, n+".wav") }
+// wavPath is the voice's WAV file. A file copied in by hand as Name.WAV is listed too (list), so on a
+// case-sensitive file system the path must lead to it, not to a Name.wav that does not exist.
+func (s voiceStore) wavPath(n string) string {
+	p := filepath.Join(s.dir, n+".wav")
+	if _, err := os.Stat(p); err != nil {
+		if up := filepath.Join(s.dir, n+".WAV"); fileExists(up) {
+			return up
+		}
+	}
+	return p
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
 func (s voiceStore) txtPath(n string) string { return filepath.Join(s.dir, n+".txt") }
 
 func readTranscript(path string) string {
@@ -78,7 +93,7 @@ func (s voiceStore) list() []voiceInfo {
 		case v.Seconds > maxSecs+0.5:
 			v.Note = fmt.Sprintf("%.0f seconds is too long. The limit is %d seconds. Import a shorter recording of this voice.", v.Seconds, maxSecs)
 		case v.Seconds < 1:
-			v.Note = "Too short. Use at least 3 seconds."
+			v.Note = "Too short. Use at least 1 second (3 to 10 seconds work best)."
 		default:
 			v.Usable = true
 		}
@@ -118,7 +133,7 @@ func (s voiceStore) add(name, transcript string, wav []byte) error {
 		return errors.New("This is not a WAV file. Convert the recording to WAV first.")
 	}
 	if secs < 1 {
-		return errors.New("The recording is too short. Use at least 3 seconds.")
+		return errors.New("The recording is too short. Use at least 1 second (3 to 10 seconds work best).")
 	}
 	if secs > maxSecs+0.5 {
 		return fmt.Errorf("The recording is %.0f seconds. The limit is %d seconds.", secs, maxSecs)

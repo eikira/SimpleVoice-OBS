@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,18 @@ func TestEmitDeliversToPlatformAndGlobalAndSetsLimits(t *testing.T) {
 	plat := listen(h, d.IDs["twitch"])
 	glob := listen(h, d.Global)
 	other := listen(h, d.IDs["kick"])
+	// a platform is locked until the owner switches it on: nothing reaches OBS
+	if n, why := a.emit(alertEvent{Platform: "twitch", Kind: "follow", Name: "Anna", ID: "e1"}); n != 0 || why != "locked" {
+		t.Fatalf("locked platform: %d %q", n, why)
+	}
+	select {
+	case <-plat.ch:
+		t.Fatal("a locked platform must not deliver")
+	default:
+	}
+	if err := a.setLocked("twitch", false); err != nil {
+		t.Fatal(err)
+	}
 	n, why := a.emit(alertEvent{Platform: "twitch", Kind: "follow", Name: "Anna", ID: "e1"})
 	if n != 2 || why != "" {
 		t.Fatalf("%d %q", n, why)
@@ -210,8 +223,10 @@ func TestIDsSurviveRestartAndNewIDWorks(t *testing.T) {
 		t.Fatal("unlock must be kept")
 	}
 	// the file holds no secret of the pairing and is private
-	if st, err := os.Stat(filepath.Join(dir, "alerts.json")); err != nil || st.Mode().Perm()&0o077 != 0 && !strings.Contains(os.Getenv("OS"), "Windows") {
-		t.Logf("mode %v %v", st, err)
+	if st, err := os.Stat(filepath.Join(dir, "alerts.json")); err != nil {
+		t.Fatal(err)
+	} else if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
+		t.Errorf("alerts.json must be private, mode %v", st.Mode())
 	}
 }
 
@@ -423,6 +438,7 @@ func TestAlertArrivesOverEvents(t *testing.T) {
 	defer srv.Close()
 	s := defaultStyle("twitch", "follow")
 	r.alerts.saveStyle(s)
+	r.alerts.setLocked("twitch", false)
 	id := r.alerts.snapshot().IDs["twitch"]
 	resp, err := http.Get(srv.URL + "/events?id=" + id)
 	if err != nil {

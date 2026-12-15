@@ -73,11 +73,17 @@
     return e;
   }
 
-  function rect(el, o, dx, dy, dw, dh) {
-    el.style.left = num(o.x, -50, 150, dx) / 100 * STAGE_W + 'px';
-    el.style.top = num(o.y, -50, 150, dy) / 100 * STAGE_H + 'px';
-    el.style.width = num(o.w, 1, 200, dw) / 100 * STAGE_W + 'px';
-    el.style.height = num(o.h, 1, 200, dh) / 100 * STAGE_H + 'px';
+  // Limits in % of the stage, the same as sanitizeStyle in alerts.go and the editor:
+  // a text box x/y -50..150, w/h 1..200; a media box x/y -600..600, w/h 1..600
+  // (a tall picture made as wide as the stage is more than 300 % high).
+  var TEXT_LIMITS = { pos: 50, posMax: 150, sizeMax: 200 };
+  var MEDIA_LIMITS = { pos: 600, posMax: 600, sizeMax: 600 };
+
+  function rect(el, o, dx, dy, dw, dh, lim) {
+    el.style.left = num(o.x, -lim.pos, lim.posMax, dx) / 100 * STAGE_W + 'px';
+    el.style.top = num(o.y, -lim.pos, lim.posMax, dy) / 100 * STAGE_H + 'px';
+    el.style.width = num(o.w, 1, lim.sizeMax, dw) / 100 * STAGE_W + 'px';
+    el.style.height = num(o.h, 1, lim.sizeMax, dh) / 100 * STAGE_H + 'px';
   }
 
   function create(container, opts) {
@@ -114,7 +120,7 @@
         if (type === 'image' || type === 'video') {
           var el = document.createElement(type === 'video' ? 'video' : 'img');
           el.className = 'sv-media';
-          rect(el, m, 0, 0, 100, 100);
+          rect(el, m, 0, 0, 100, 100, MEDIA_LIMITS);
           el.style.objectFit = pick(m.fit, ['contain', 'cover', 'fill'], 'contain');
           if (type === 'video') {
             el.playsInline = true;
@@ -153,7 +159,7 @@
 
       if (t && Array.isArray(t.parts) && t.parts.length) {
         var tb = box(item, 'sv-text');
-        rect(tb, t, 10, 70, 80, 20);
+        rect(tb, t, 10, 70, 80, 20, TEXT_LIMITS);
         var al = pick(t.align, ['left', 'center', 'right'], 'center');
         tb.style.justifyContent = al === 'left' ? 'flex-start' : al === 'right' ? 'flex-end' : 'center';
         var bd = ins.border || {}, bx = ins.box || {};

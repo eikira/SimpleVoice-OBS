@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
-const { startRelay, request, listen: listenTo, wait } = require('./harness');
+const { startRelay, request, listen: listenTo, wait, VERSION } = require('./harness');
 const ID = 'protocol2test1234';
 
 let R;
@@ -24,7 +24,7 @@ test.after(() => R && R.stop());
 test('/info tells the protocol version (the extension needs 4 or more)', async () => {
   const r = await request(R.base, 'GET', '/info');
   assert.strictEqual(r.json.protocol, 5);
-  assert.strictEqual(r.json.version, '1.2.0');
+  assert.strictEqual(r.json.version, VERSION);
 });
 
 test('intro, kind and maxQueue are passed on; the model of the intro is kept; its speed is not', async () => {

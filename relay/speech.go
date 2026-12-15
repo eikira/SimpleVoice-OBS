@@ -786,7 +786,7 @@ func (r *relay) prepareDraft(w http.ResponseWriter, req *http.Request, limit int
 	secs, err := wavSeconds(data)
 	if err != nil || secs < 1 {
 		os.Remove(r.draftPath(id))
-		speechError(w, 400, "The recording is too short. Use at least 3 seconds of speech.")
+		speechError(w, 400, "The recording is too short. Use at least 1 second of speech (3 to 10 seconds work best).")
 		return
 	}
 	if secs > maxSecs+0.5 {

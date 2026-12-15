@@ -120,3 +120,40 @@ func TestPlainEntryNeedsNoPassword(t *testing.T) {
 		}
 	}
 }
+
+// An entry that is flagged as encrypted but carries no AES data and has no password set
+// (what a hostile backup could contain) must give an error, never a panic.
+func TestEncryptedFlagWithoutPasswordIsAnErrorNotAPanic(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter(&buf)
+	p, err := w.Create("plain.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Write([]byte("plain"))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data := buf.Bytes()
+	// set the "encrypted" bit (bit 0 of the general purpose flags) in the local header (flags at +6)
+	// and in the central directory (flags at +8)
+	if i := bytes.Index(data, []byte("PK\x03\x04")); i >= 0 {
+		data[i+6] |= 1
+	} else {
+		t.Fatal("no local header")
+	}
+	if i := bytes.Index(data, []byte("PK\x01\x02")); i >= 0 {
+		data[i+8] |= 1
+	} else {
+		t.Fatal("no central directory entry")
+	}
+	r, err := NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return // refusing the archive is also fine
+	}
+	for _, f := range r.File {
+		if _, err := f.Open(); err == nil {
+			t.Fatal("an entry flagged encrypted without a password must not open")
+		}
+	}
+}

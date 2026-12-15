@@ -15,16 +15,31 @@ import (
 )
 
 // testFFmpeg finds an ffmpeg for the tests that really convert files (SV_TEST_FFMPEG, then the PATH).
+// The media manager writes WebP, VP9 and Opus, so an ffmpeg without those encoders (for example a Homebrew build
+// without libwebp) makes the test skip with the names that are missing instead of failing for a reason that is not in the code.
 func testFFmpeg(t *testing.T) string {
 	t.Helper()
-	if p := os.Getenv("SV_TEST_FFMPEG"); p != "" {
-		return p
+	p := os.Getenv("SV_TEST_FFMPEG")
+	if p == "" {
+		var err error
+		if p, err = exec.LookPath("ffmpeg"); err != nil {
+			t.Skip("no ffmpeg for this test (set SV_TEST_FFMPEG)")
+		}
 	}
-	if p, err := exec.LookPath("ffmpeg"); err == nil {
-		return p
+	out, err := exec.Command(p, "-hide_banner", "-encoders").CombinedOutput()
+	if err != nil {
+		t.Fatalf("ffmpeg -encoders: %v", err)
 	}
-	t.Skip("no ffmpeg for this test (set SV_TEST_FFMPEG)")
-	return ""
+	var missing []string
+	for _, enc := range []string{"libwebp", "libvpx-vp9", "libopus"} {
+		if !strings.Contains(string(out), " "+enc+" ") {
+			missing = append(missing, enc)
+		}
+	}
+	if len(missing) > 0 {
+		t.Skip("this ffmpeg lacks the encoder(s) " + strings.Join(missing, ", ") + " that the media manager needs (the ffmpeg that Setup installs has them)")
+	}
+	return p
 }
 
 func mkFixture(t *testing.T, ff, name string, args ...string) string {

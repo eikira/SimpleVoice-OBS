@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -116,7 +117,7 @@ func TestRumbleConnector(t *testing.T) {
 	if !strings.Contains(string(b), "SECRETKEY123") || strings.Contains(string(b), "NEVER") {
 		t.Fatal("key file")
 	}
-	if fi, _ := os.Stat(c.path); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(c.path); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatal("mode")
 	}
 	if k := cleanRumbleKey("a b"); k != "" {

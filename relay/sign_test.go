@@ -183,8 +183,8 @@ func TestNonceStoreForgetsOldValuesAndHasALimit(t *testing.T) {
 }
 
 func TestSignedBodyLimit(t *testing.T) {
-	if signedBodyLimit("/send") != smallBodyCap || signedBodyLimit("/v1/soundbites/add") != uploadBodyCap || signedBodyLimit("/v1/voices/upload") != uploadBodyCap {
-		t.Fatal("only the two uploads may be large")
+	if signedBodyLimit("/send") != smallBodyCap || signedBodyLimit("/v1/soundbites/add") != uploadBodyCap || signedBodyLimit("/v1/voices/draft") != uploadBodyCap || signedBodyLimit("/v1/voices/upload") != smallBodyCap {
+		t.Fatal("only the two uploads (soundbites/add and voices/draft) may be large; voices/upload is a small status call")
 	}
 	r := signTestRelay(t)
 	secret := r.pairSecret()

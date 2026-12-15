@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
-const { startRelay, request, listen, wait } = require('./harness');
+const { startRelay, request, listen, wait, VERSION } = require('./harness');
 
 const ID = 'testid1234567890';
 const good = { model: 'tts-1-hd', voice: 'hazed', text: 'hello', user: 'Jess', command: 'hazed' };
@@ -33,7 +33,7 @@ test('/info is open, names the program and the protocol', async () => {
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.json.kind, 'simplevoice');
   assert.strictEqual(r.json.protocol, 5);
-  assert.strictEqual(r.json.version, '1.2.0');
+  assert.strictEqual(r.json.version, VERSION);
 });
 
 test('no secret, a wrong secret or a bare secret: /send and /status are refused and nothing is delivered', async () => {

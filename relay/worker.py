@@ -1,7 +1,7 @@
 # SimpleVoice OBS engine worker: keeps a voice engine and the transcription model loaded.
-# Started and stopped by SimpleVoiceOBSRelay.exe. It only listens on 127.0.0.1 and needs a token.
+# Started and stopped by the SimpleVoice OBS relay. It only listens on 127.0.0.1 and needs a token.
 #
-#   --backend omnivoice   NVIDIA GPU, clones voices from a reference recording
+#   --backend omnivoice   graphics card (NVIDIA, Apple MPS or MLX, Intel Arc), clones voices from a reference recording
 #   --backend kokoro      CPU only, built-in voices (no cloning), for computers without a GPU
 #
 # Copyright (C) 2026 eikira.
@@ -170,10 +170,12 @@ def intel_allowed(props, name):
 
 def pick_device(torch):
     """Which graphics device runs the voice model: (device, name), or (None, "") when there is none.
-    With several cards the policy of Setup applies: NVIDIA before Apple before Intel; among NVIDIA cards one that
-    Setup accepts (the name has RTX, or compute capability 8.0 or higher) comes first, then the one with the
-    most video memory; among the Intel cards that Setup accepts the one with the most video memory.
-    The first one wins a tie. A card that Setup refuses is never used."""
+    With several cards: NVIDIA before Apple before Intel. Among NVIDIA cards one that Setup accepts (the name has
+    RTX, or compute capability 8.0 or higher) comes first, then the one with the most video memory. If only cards
+    that Setup would refuse are present, the best of them is still returned: Setup already decides at install time
+    whether the graphics card engine is installed at all, so this function does not refuse a CUDA card again.
+    Among the Intel cards only those that Setup accepts are considered (the one with the most video memory); an
+    Intel card that Setup refuses is never used. The first one wins a tie."""
     if torch.cuda.is_available():
         best, best_key = 0, None
         for i in range(torch.cuda.device_count()):
@@ -471,7 +473,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def allowed(self):
-        if token and hmac.compare_digest(self.headers.get("X-Worker-Token", ""), token):
+        # compare as bytes: compare_digest raises on a str with non-ASCII characters
+        if token and hmac.compare_digest(self.headers.get("X-Worker-Token", "").encode("utf-8", "replace"), token.encode("utf-8", "replace")):
             return True
         self.reply(403, {"error": "forbidden"})
         return False

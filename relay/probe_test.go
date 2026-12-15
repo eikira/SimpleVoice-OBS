@@ -7,14 +7,14 @@ import (
 )
 
 func TestGatewayGuess(t *testing.T) {
-	if g := gatewayOrGuess("10.10.10.16"); g == "" || g == "10.10.10.16" {
+	if g := gatewayOrGuess("192.168.50.16"); g == "" || g == "192.168.50.16" {
 		// a real gateway may be found on this machine only if it has that address; otherwise the guess is .1
 		t.Errorf("got %q", g)
 	}
-	if g := gatewayOrGuess("10.10.10.16"); g != "10.10.10.1" {
+	if g := gatewayOrGuess("192.168.50.16"); g != "192.168.50.1" {
 		t.Logf("gateway from the system: %s", g)
 	}
-	if g := gatewayOrGuess("10.10.10.1"); g == "10.10.10.1" {
+	if g := gatewayOrGuess("192.168.50.1"); g == "192.168.50.1" {
 		t.Error("an address must not be its own gateway")
 	}
 	if gatewayOrGuess("nonsense") != "" {
