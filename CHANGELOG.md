@@ -3,6 +3,18 @@
 Version numbers: the first production release is 1.0.0. Updates go up by 0.0.1 (1.0.1, 1.0.2, ... 1.0.9), then 1.1.0.
 Each entry says what changed and what is **not verified**.
 
+## 1.2.5
+Works with the VoiceStudio+SimpleVoice OBS Connector extension 0.4.5 (relay protocol 6, was 5). Numbered 1.2.5 (1.2.2 rounded up). Setup and the engine are unchanged.
+
+- **New: Engine: None** (Settings, Engine). No voice engine runs and soundbites are neither played nor added; voices and clips stay on disk. `/info` reports `"engine": "off"`, and the extension then grays its voice and soundbite settings, as with a relay that has no voice program. Choose another engine to use them again.
+- **New: chat overlay support.** The extension sends chat lines (`chatline` in `/send`); the relay shows them on the pages under `/chat/` and keeps the look per chat ID (`POST /v1/chat/style`, signed, up to 32 KB, saved in `chat-styles.json`).
+- **New: chat controls.** `/chat/control.html?id=&k=` and `POST /chat/control` pin, unpin and delete messages on every open overlay. They work from this PC and from devices in the relay's own network (never from the internet), and only with the chat ID and its control key, which the extension sets with the look.
+- **New:** `gain` (0.1 to 1.5) for one spoken message; the chat inside the global OBS page makes no sound.
+- **Changed:** the network page, the README and the start-up warning say what others on your network can do without the pairing secret (have audio made for themselves; see what your OBS page gets if they know your ID). Sending to your OBS page needs the secret.
+- **Docs:** the README and the architecture notes describe the chat overlay, the chat controls and Engine: None; the third-party notices list the MLX packages.
+
+**Tested:** the Go tests (the new ones cover Engine: None, the chat pages and the chat controls with their network and key checks), vet and gofmt clean, the protocol tests against the extension, on Linux; a real relay on Windows with the chat page and the controls in a browser. **Not verified:** the control panel with Engine: None on a real install, live Rumble, YouTube, Twitch and Kick accounts, real graphics-card hardware, OBS's own browser, a full Setup install to the end, the chat controls from a second PC.
+
 ## 1.2.2
 Works with the VoiceStudio+SimpleVoice OBS Connector extension 0.4.2 (relay protocol 5). Fix release for Setup; the relay itself is unchanged.
 

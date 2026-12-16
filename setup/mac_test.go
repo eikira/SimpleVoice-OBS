@@ -52,6 +52,9 @@ func makeTgz(t *testing.T, entries []tar.Header, bodies map[string]string) strin
 }
 
 func TestUntarGzKeepsLinksAndRefusesEscapes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("checks symbolic links, unix paths or file modes of a Mac; run on macOS or Linux")
+	}
 	src := makeTgz(t, []tar.Header{
 		{Name: "python/", Typeflag: tar.TypeDir, Mode: 0o755},
 		{Name: "python/bin/python3.11", Typeflag: tar.TypeReg, Mode: 0o755},
@@ -85,6 +88,9 @@ func TestUntarGzKeepsLinksAndRefusesEscapes(t *testing.T) {
 }
 
 func TestMacPaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("checks symbolic links, unix paths or file modes of a Mac; run on macOS or Linux")
+	}
 	asMac(t)
 	i := newInstaller("/x/SimpleVoice-OBS", func(string) {})
 	if got := i.pythonExe(); got != "/x/SimpleVoice-OBS/runtime/python/bin/python3" {
@@ -102,6 +108,9 @@ func TestMacPaths(t *testing.T) {
 }
 
 func TestRegisterAndUnregisterMac(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("checks symbolic links, unix paths or file modes of a Mac; run on macOS or Linux")
+	}
 	asMac(t)
 	home := t.TempDir()
 	setHome(t, home)

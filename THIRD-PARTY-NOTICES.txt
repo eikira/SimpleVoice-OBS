@@ -19,6 +19,8 @@ The installer additionally contains, unchanged and each under its own license:
     built-in voices, and the sample voices made with it
   - kokoro-onnx (MIT), onnxruntime (MIT), phonemizer (GPL-3.0), espeakng-loader and the eSpeak NG
     speech synthesizer (GPL-3.0+), https://github.com/espeak-ng/espeak-ng
+  - On a Mac, when "Apple GPU through MLX" is ticked: mlx-audio and the packages it needs, and the MLX copy of the
+    OmniVoice model (mlx-community/OmniVoice-bf16), each under its own license
   - The Python packages that OmniVoice depends on (transformers, huggingface_hub, numpy and
     others). Their license files are inside runtime\python\Lib\site-packages\<package>-*.dist-info.
 

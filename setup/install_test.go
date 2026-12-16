@@ -1623,6 +1623,9 @@ func TestSampleVoiceListMatchesTheWorker(t *testing.T) {
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "worker.py"), b, 0o644)
+	if exec.Command(py, "-c", "").Run() != nil { // the Windows Store placeholder is not Python
+		t.Skip("python3 not installed")
+	}
 	out, err := exec.Command(py, "-I", "-c", "import sys, json\nsys.path.insert(0, sys.argv[1])\nimport worker\nprint(json.dumps(worker.STARTERS))", dir).Output()
 	if err != nil {
 		t.Fatal(err)

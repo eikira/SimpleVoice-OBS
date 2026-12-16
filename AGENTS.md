@@ -5,8 +5,8 @@ Together with the source, this file is enough to continue the project. Details o
 
 ## 1. What the product is
 **SimpleVoice OBS** lets a streamer type text and have it spoken in a chosen voice into OBS. An installer (Setup; Windows, Linux, macOS) installs a
-background program (the Relay) and an engine (Python, PyTorch, OmniVoice for the graphics card, Kokoro for the processor, Whisper for transcribing). OmniVoice runs on an NVIDIA card, an Apple GPU, and (test variant only) an Intel Arc card.
-Owner: eikira. Licence: GPL-3.0-or-later. Version 1.0.0 is the first production release; 1.2.2 is the current one (prepared; not yet published); 1.2.1, 1.2.0 and 1.1.0 were prepared in December 2026; 1.0.4 is the last published one.
+background program (the Relay) and an engine (Python, PyTorch, OmniVoice for the graphics card, Kokoro for the processor, Whisper for transcribing). OmniVoice runs on an NVIDIA card, an Apple GPU, and the Intel Arc cards that Setup accepts.
+Owner: eikira. Licence: GPL-3.0-or-later. Version 1.0.0 is the first production release; 1.2.5 is the current one (prepared; not yet published); 1.2.2, 1.2.1, 1.2.0 and 1.1.0 were prepared in December 2026; 1.0.4 is the last published one.
 
 ## 2. Names (use exactly these)
 | Thing | Name |
@@ -34,7 +34,7 @@ Owner: eikira. Licence: GPL-3.0-or-later. Version 1.0.0 is the first production 
 - Show proposed handover or documentation text to the owner and wait for approval before writing it. A "question first" means: answer, change nothing.
 
 ## 4. Version scheme
-First production release is 1.0.0. Updates go in 0.0.1 steps: 1.0.1 … 1.0.9, then 1.1.0, 1.2.0, 1.2.1, 1.2.2. Update `const version` in `relay/main.go`
+First production release is 1.0.0. Updates go in 0.0.1 steps: 1.0.1 … 1.0.9, then 1.1.0, 1.2.0, 1.2.1, 1.2.2, and 1.2.5 (the owner rounded 1.2.2 up to .5 for the release with the chat overlay). Update `const version` in `relay/main.go`
 and `setupBuild` in `setup/app.go` (the tests read the relay version from `main.go`), add a `CHANGELOG.md` entry, run `sh test.sh`, then `sh package.sh` (it calls `windows/build.sh`, `linux/build.sh` and `macos/build.sh`).
 Test builds before 1.0.0 are not supported: there is no migration code, testers uninstall them first.
 
@@ -76,7 +76,7 @@ Files (all in `relay/`): panel `panel.html` + `panel.css` + `panel_main.js` (set
 - **Open items kept from before:** the installer's folder field, soundbite storage and quality, the slow emote line, Kick.
 
 ## 9. Parked work
-1. The extension could read `min_speed` and limit its speed choices (not done). Protocol: `protocolVersion` is 5 (`relay/server.go`) and `relay/tests` document the protocol.
+1. The extension could read `min_speed` and limit its speed choices (not done). Protocol: `protocolVersion` is 6 (`relay/server.go`) and `relay/tests` document the protocol.
 2. Native Win32 setup wizard.
 3. AMD support (needs a tester). A cu126 build for GTX 10 cards is no longer wanted (those cards are refused).
 
@@ -90,3 +90,12 @@ Files (all in `relay/`): panel `panel.html` + `panel.css` + `panel_main.js` (set
 1. Change code, run `sh test.sh` (on Linux or macOS; on Windows a few Unix-only checks are skipped).
 2. Bump versions (section 4), update `CHANGELOG.md` and, if behaviour changed, `docs/ARCHITECTURE.md`, `README.md` and this file.
 3. `sh package.sh` (or a build workflow), give the zips to the owner. The owner tests, then publishes the draft release on GitHub (tag `v<version>`).
+
+## Chat lines (protocol 6)
+
+The chat page draws every line with left, center and right sections (`rows` in the chat style, `a,b|c|d`).
+
+The chat page draws donations like other messages (only box colour, opacity, glow); the extension cuts lines to its length limit before sending, so the relay needs no change for that.
+
+Extension: `lib/chatmaker.js` (settings, presets, own presets, donations, random lines, the packed line), `chat/` (the overlay page), `chatmaker-ui.js`. Content scripts add `don` (donation), `lid` (line id) and report removed rows (`chatdel`). The orders `{v:1,x:[ids]}`, `{v:1,xa:1}`, `{v:1,pin:id}` and `{v:1,unpin:id}` travel as chat lines; `POST /chat/control {act,lid,id,k}` (`chat.go`; this computer or a private address inside one of the PC's own networks, with the chat ID's control key kept in `chat-styles.json`) sends them to every room for the page `chat/control.html`. Relays: `chat.go` (identical in both), `chat_glue.go`, `chatpage/` (copies of `extension/chat/*` and `extension/lib/chatmaker.js`; copy them again after any change: `sh tools/sync-chat.sh <relay folder>` in the extension repository), `chat_test.go`, the message kind `chatline`, `/v1/chat/style`, `chat-styles.json`, the event `chatstyle`, the field `gain`.
+
