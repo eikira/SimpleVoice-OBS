@@ -67,9 +67,10 @@ func newEngine(c engineCfg) *engine {
 }
 
 // setMode chooses the engine: auto (graphics card if there is one, else processor), gpu, cpu (built-in
-// voices, Kokoro) or mlx (Mac only: the same voice cloning model through Apple MLX, installed by Setup).
+// voices, Kokoro), mlx (Mac only: the same voice cloning model through Apple MLX, installed by Setup) or none
+// (no engine runs and soundbites are off: what is left is what a relay without a voice program offers).
 func (e *engine) setMode(m string) bool {
-	if m != "auto" && m != "gpu" && m != "cpu" && m != "mlx" {
+	if !validEngineMode(m) {
 		return false
 	}
 	e.mu.Lock()
@@ -112,6 +113,15 @@ func (e *engine) backend() string {
 	}
 	return "omnivoice"
 }
+
+// off reports that the user chose the engine "None": nothing is spoken and no soundbite is played or added.
+func (e *engine) off() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.mode == "none"
+}
+
+const engineOffMsg = "The engine is set to None: no voice and no soundbites. Choose another engine in the control panel (Settings)."
 
 func (e *engine) kindNow() string {
 	e.mu.Lock()
@@ -232,6 +242,11 @@ func freePort() (int, error) {
 func (e *engine) start() {
 	e.mu.Lock()
 	if e.state == "starting" || e.state == "ready" {
+		e.mu.Unlock()
+		return
+	}
+	if e.mode == "none" {
+		e.state, e.msg, e.dev, e.retry = "off", engineOffMsg, "", false
 		e.mu.Unlock()
 		return
 	}

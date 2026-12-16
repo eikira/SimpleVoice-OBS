@@ -150,13 +150,27 @@
   }
 
   // Plays a list of audio blobs one after the other.
-  function playAll(blobs, rec) {
+  // Louder than 100 % needs the Web Audio API; up to there the element's own volume is enough.
+  var boost = null;
+  function setLevel(a, level) {
+    a.volume = Math.min(1, level);
+    var A = window.AudioContext || window.webkitAudioContext;
+    if (level <= 1 || !A) return;
+    try {
+      if (!boost) boost = new A();
+      if (boost.state === 'suspended') boost.resume();
+      var g = boost.createGain(); g.gain.value = level; g.connect(boost.destination);
+      boost.createMediaElementSource(a).connect(g);
+    } catch (e) { /* stays at 100 % */ }
+  }
+
+  function playAll(blobs, rec, gain) {
     var urls = [];
     var audios = blobs.map(function (blob) {
       var url = URL.createObjectURL(blob);
       urls.push(url);
       var a = new Audio();
-      a.volume = volume;
+      setLevel(a, volume * (gain || 1));
       a.preload = 'auto';
       a.src = url; // loaded already, so the next clip starts without a gap
       return a;
@@ -175,7 +189,7 @@
   function speak(item) {
     var rec = item.dbg || null;
     var msgP = fetchClip(item.text, item.voice, item.model, rec);
-    if (!item.intro) return msgP.then(function (blob) { return playAll([blob], rec); });
+    if (!item.intro) return msgP.then(function (blob) { return playAll([blob], rec, item.gain); });
     var it = item.intro;
     var introP = fetchClip(it.text, it.voice, it.model || item.model)
       .catch(function (err) {
@@ -183,7 +197,7 @@
         return null;
       });
     return Promise.all([introP, msgP]).then(function (blobs) {
-      return playAll(blobs[0] ? [blobs[0], blobs[1]] : [blobs[1]], rec);
+      return playAll(blobs[0] ? [blobs[0], blobs[1]] : [blobs[1]], rec, item.gain);
     });
   }
 
@@ -272,6 +286,10 @@
       if (!alertView) return;
       try { alertView.enqueue(JSON.parse(e.data)); } catch (err) { /* not an alert */ }
     });
+    es.addEventListener('chatstyle', function (e) {
+      // the style of this address changed: show the chat, hide it, or let the frame restyle itself
+      try { chatShow(!!JSON.parse(e.data).style); } catch (err) { /* not a style */ }
+    });
     es.onerror = function () {
       setStatus('Relay not reachable, retrying...', true);
       if (es.readyState === 2) { // closed by browser: reconnect ourselves
@@ -287,6 +305,29 @@
     });
   }
 
+  // The chat (protocol 6): when this address has a chat style (set in the extension's Chatmaker: "also show the chat
+  // on the global address"), the chat page is shown behind the alerts in a frame. The frame asks for its own lines.
+  var chatFrame = null;
+  function chatShow(on) {
+    if (on && !chatFrame) {
+      chatFrame = document.createElement('iframe');
+      chatFrame.src = relay + '/chat/chat.html?id=' + encodeURIComponent(id) + '&relay=' + encodeURIComponent(relay) + '&quiet=1'; // no beeps here: viewers hear this address
+      chatFrame.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;border:0;background:transparent;pointer-events:none';
+      chatFrame.setAttribute('tabindex', '-1');
+      document.body.insertBefore(chatFrame, document.body.firstChild);
+    } else if (!on && chatFrame) {
+      chatFrame.remove();
+      chatFrame = null;
+    }
+  }
+  function chatCheck() {
+    if (!id || !window.fetch) return;
+    fetch(relay + '/chat/style?id=' + encodeURIComponent(id), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { chatShow(!!(j && j.style)); }, function () { /* an older relay page cache: no chat */ });
+  }
+
   updateStats();
   connect();
+  chatCheck();
 })();

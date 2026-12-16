@@ -53,10 +53,7 @@ func newEnv(t *testing.T) *env { return newEnvMode(t, "auto") }
 
 func newEnvMode(t *testing.T, mode string) *env {
 	t.Helper()
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	t.Setenv("OMNIVOICE_FAKE", "1")
 	dir := t.TempDir()
 	model := filepath.Join(dir, "model")
@@ -167,7 +164,7 @@ func TestVoicesModelsInfo(t *testing.T) {
 		t.Fatalf("models: %v", d)
 	}
 	info := get("/info")
-	if info["protocol"].(float64) != 5 || info["ok"] != true || info["kind"] != "simplevoice" {
+	if info["protocol"].(float64) != 6 || info["ok"] != true || info["kind"] != "simplevoice" {
 		t.Fatalf("info: %v", info)
 	}
 	resp, b := e.speak(t, `{"input":"hi","voice":"NoText"}`, nil)
@@ -624,10 +621,7 @@ func TestWavSecondsAndNames(t *testing.T) {
 }
 
 func TestWorkerQuitsWhenParentClosesStdin(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "worker.py"), workerPy, 0o644)
 	port, _ := freePort()
@@ -778,10 +772,7 @@ func TestTranscriptionWorksOnProcessorEngine(t *testing.T) {
 }
 
 func TestSplitAudioNeverExceedsLimit(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	if exec.Command(py, "-c", "import numpy").Run() != nil {
 		t.Skip("numpy not installed")
 	}
@@ -837,10 +828,7 @@ func TestForcedGPUShowsTheRealError(t *testing.T) {
 // The transcription model must not start loading while the voice engine is still loading: two
 // threads importing PyTorch and transformers together broke the engine on a real PC.
 func TestTranscriptionLoadsOnlyAfterTheVoiceEngine(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	dir := t.TempDir()
 	script := filepath.Join(dir, "worker.py")
 	os.WriteFile(script, workerPy, 0o644)
@@ -887,10 +875,7 @@ func TestTranscriptionLoadsOnlyAfterTheVoiceEngine(t *testing.T) {
 }
 
 func TestSlowLoadPrintsWhereItIsStuck(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	dir := t.TempDir()
 	script := filepath.Join(dir, "worker.py")
 	os.WriteFile(script, workerPy, 0o644)
@@ -940,10 +925,7 @@ func TestPanelIsMarkedNotToBeTranslated(t *testing.T) {
 // On Windows a new thread can deadlock against a library that is being loaded. So while the
 // engine loads, the worker must answer requests without starting any thread.
 func TestWorkerStartsNoThreadsWhileLoading(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "worker.py"), workerPy, 0o644)
 	script := `
@@ -988,10 +970,7 @@ print("all ready", run("ready", "ready"))
 // on a real PC). It waits for the relay process instead. The real Windows calls cannot run here, so
 // this checks the logic with stand-ins.
 func TestWindowsWorkerWatchesTheRelayProcessNotStdin(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "worker.py"), workerPy, 0o644)
 	script := `
@@ -1088,10 +1067,7 @@ func TestQualityChoiceReachesTheEngineAndIsSaved(t *testing.T) {
 }
 
 func TestEveryProcessorVoiceBecomesASampleVoice(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "worker.py"), workerPy, 0o644)
 	out, err := exec.Command(py, "-I", "-c", "import sys\nsys.path.insert(0, sys.argv[1])\nimport worker\nprint(len(worker.STARTERS), sorted(worker.STARTERS) == sorted(worker.KOKORO_VOICES))", dir).CombinedOutput()
@@ -1166,10 +1142,7 @@ func TestRenameAVoice(t *testing.T) {
 }
 
 func TestNumbersAreWrittenAsWords(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "worker.py"), workerPy, 0o644)
 	cases := [][2]string{
@@ -1331,10 +1304,7 @@ func TestSlowSpeedIsLimitedForRecordedVoices(t *testing.T) {
 
 // The list of sample voices exists in the worker, here, and in Setup. They must not drift apart.
 func TestSampleVoiceListMatchesTheWorker(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "worker.py"), workerPy, 0o644)
 	out, err := exec.Command(py, "-I", "-c", "import sys, json\nsys.path.insert(0, sys.argv[1])\nimport worker\nprint(json.dumps(worker.STARTERS))", dir).Output()
@@ -1465,10 +1435,7 @@ func newMacEnv(t *testing.T, mode string, withMLX bool) *env {
 	old := mlxPlatform
 	mlxPlatform = func() bool { return true }
 	t.Cleanup(func() { mlxPlatform = old })
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	t.Setenv("OMNIVOICE_FAKE", "1")
 	dir := t.TempDir()
 	model := filepath.Join(dir, "engine", "model")

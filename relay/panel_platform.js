@@ -8,7 +8,7 @@
   var subtitle = 'One style per event type, separate from the other platforms.';
   var help = {
     rumble: {
-      intro: 'Connecting the Rumble Live Stream API is highly recommended for better functionality: follows, subscriptions and rants become alerts, and the relay can double-check who is a subscriber.',
+      intro: 'Connecting the Rumble Live Stream API is highly recommended for better functionality: follows, subscriptions and rants become alerts, and the relay can tell the extension who is a subscriber when the chat badges do not show it.',
       steps: 'On Rumble, open your account and find the Live Stream API page. Copy the whole address shown there (it contains your key) and paste it here. The key is kept only by this relay, in a file only you can read. It is never given to the extension or OBS.'
     },
     twitch: {

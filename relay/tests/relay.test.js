@@ -32,7 +32,7 @@ test('/info is open, names the program and the protocol', async () => {
   const r = await open('GET', '/info');
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.json.kind, 'simplevoice');
-  assert.strictEqual(r.json.protocol, 5);
+  assert.strictEqual(r.json.protocol, 6);
   assert.strictEqual(r.json.version, VERSION);
 });
 

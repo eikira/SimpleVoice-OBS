@@ -1089,7 +1089,7 @@ func (r *relay) commitRestored(s stagedFile, res *restoreResult) error {
 
 func validEngineMode(m string) bool {
 	switch m {
-	case "auto", "gpu", "cpu", "mlx":
+	case "auto", "gpu", "cpu", "mlx", "none":
 		return true
 	}
 	return false

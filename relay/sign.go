@@ -40,6 +40,9 @@ const (
 var bigBodyPaths = []string{"/v1/soundbites/add", "/v1/voices/draft"}
 
 func signedBodyLimit(path string) int64 {
+	if path == "/v1/chat/style" {
+		return chatStyleCap // a chat look with its own notification sounds
+	}
 	for _, p := range bigBodyPaths {
 		if path == p {
 			return uploadBodyCap

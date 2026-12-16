@@ -95,7 +95,7 @@ select { padding-right: 8px; }
 .warn { color: var(--warn); }
 .off { opacity: .45; }
 .pill { display: inline-block; padding: 2px 12px; border-radius: 99px; font-size: 13px; font-weight: 600; color: #fff; }
-.pill.ready { background: #1f9d4c; } .pill.starting { background: #b9770e; } .pill.bad { background: #c0392b; }
+.pill.ready { background: #1f9d4c; } .pill.starting { background: #b9770e; } .pill.bad { background: #c0392b; } .pill.off { background: #666; }
 .status { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--bd); border-radius: 20px; font-size: 14px; }
 .status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--off); }
 .status .dot.ok { background: var(--ok); } .status .dot.wait { background: var(--warn); } .status .dot.bad { background: var(--bad); }

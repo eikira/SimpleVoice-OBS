@@ -40,7 +40,7 @@ code{background:#0f1114;padding:1px 6px;border-radius:4px}
 <div id="forExt"></div>
 <div class="note" id="fw"><b>Firewall:</b> when the relay starts on a network address it makes one short connection attempt from that address to the gateway of that network, so your firewall (Windows Firewall, simplewall and others) can ask about this program. <b>Allow it for your private network.</b> If no question appears, check your firewall's list of allowed programs. To test: in the extension on the other PC, set the Relay address and click <b>Check now</b>.</div>
 <div class="warn" id="fwlinux" style="display:none"><b>Linux firewall:</b> if the extension on another computer cannot find this relay, the firewall of this computer may block the port. Check with <code>sudo ufw status</code>. If it says "active", allow the port: <code>sudo ufw allow from 192.168.0.0/16 to any port 8787 proto tcp</code> (use your own network range and your port if you changed it). To test, open <code>http://&lt;this computer's address&gt;:8787/</code> in a browser on the other computer.</div>
-<p class="note">There is no password. Anyone on the same network can send commands to this relay if they know your OBS ID. Use it only on a network you trust.</p>
+<p class="note">Sending anything to your OBS page needs the pairing secret. Without it, anyone on the same network can still have the voice engine make audio for themselves, and someone who knows your OBS ID can see what is sent to your OBS page. Use this relay only on a network you trust.</p>
 
 <script>
 if(/linux/i.test(navigator.platform||navigator.userAgent)&&!/android/i.test(navigator.userAgent)){var fl=document.getElementById('fwlinux');if(fl)fl.style.display='';}

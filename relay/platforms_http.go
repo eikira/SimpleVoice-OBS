@@ -107,7 +107,7 @@ func (r *relay) kickCallback(w http.ResponseWriter, req *http.Request) {
 }
 
 // rolesCheck: POST /v1/roles/check (signed). Body {"platform":"rumble|twitch|youtube|kick","user":"name"}. The extension still reads the
-// badges in the chat; this is an extra check that a chat name really is a subscriber or the channel owner.
+// badges in the chat; when those are not enough it asks whether a chat name is a subscriber or the channel owner.
 func (r *relay) rolesCheck(w http.ResponseWriter, req *http.Request) {
 	var b struct{ Platform, User string }
 	if json.NewDecoder(io.LimitReader(req.Body, 4<<10)).Decode(&b) != nil || len(b.User) == 0 || len(b.User) > 80 {

@@ -40,7 +40,7 @@ $('addr').textContent=location.origin;
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 async function refresh(){
   let s;try{s=await (await fetch('/api/status',{cache:'no-store'})).json()}catch{ $('state').textContent='no connection';$('state').className='pill bad';return}
-  const e=s.engine,st=$('state');st.textContent=e.state;st.className='pill '+(e.state=='ready'?'ready':e.state=='starting'?'starting':'bad');
+  const e=s.engine,st=$('state');st.textContent=e.state;st.className='pill '+(e.state=='ready'?'ready':e.state=='starting'?'starting':e.state=='off'?'off':'bad');
   $('msg').textContent=e.message+(e.device?' ('+e.device+')':'');$('log').textContent=e.log.length?e.log.join('\n'):'No messages yet. Messages appear here while the engine starts and when something goes wrong.';$('dir').textContent=s.voicesDir;
   $('enote').textContent=e.note||'';
   if(document.activeElement!==$('mode'))$('mode').value=e.mode;
@@ -54,7 +54,7 @@ async function refresh(){
   const q=$('quality');if(document.activeElement!==q){if(![...q.options].some(o=>+o.value===s.steps))q.append(new Option('Custom ('+s.steps+' steps, set in settings.txt)',s.steps));q.value=s.steps}
   $('asr').textContent=e.transcription=='ready'?'Writing down recordings: ready.':e.transcription=='error'?'Writing down recordings is not available: '+(e.transcriptionError||'unknown problem')+' Type the words in yourself.':'Writing down recordings: loading the model, this takes a minute after start...';
   const cpu=e.kind=='cpu';
-  {const ok=e.kind=='gpu'&&e.state=='ready';$('addset').disabled=!ok;$('add').classList.toggle('off',!ok);$('addwhy').textContent=ok?'':cpu?'Adding a voice needs the graphics card engine. The processor engine is running.':'The graphics card engine is not loaded yet ('+e.state+'). Adding a voice works when it is ready.'}
+  {const ok=e.kind=='gpu'&&e.state=='ready';$('addset').disabled=!ok;$('add').classList.toggle('off',!ok);$('addwhy').textContent=ok?'':e.state=='off'?'The engine is set to None.':cpu?'Adding a voice needs the graphics card engine. The processor engine is running.':'The graphics card engine is not loaded yet ('+e.state+'). Adding a voice works when it is ready.'}
   {const ts=$('ts'),ref=!cpu&&!(s.samples||[]).some(n=>n.toLowerCase()===$('tv').value.toLowerCase());for(const o of ts.options){o.hidden=o.disabled=ref&&parseFloat(o.value)<0.8}
    if(ref&&parseFloat(ts.value)<0.8)ts.value='0.8';
    $('spnote').textContent=ref?'Imported voices go down to 0.8 only: slower speeds make the recording leak into the speech.':''}

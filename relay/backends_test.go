@@ -11,10 +11,7 @@ import (
 // The Mac MLX engine cannot run in the test environment, so this runs the real worker class against a small
 // stand-in package that behaves as the documented API does.
 func TestMlxBackendAgainstStandIn(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	if exec.Command(py, "-c", "import numpy").Run() != nil {
 		t.Skip("numpy not installed")
 	}
@@ -88,10 +85,7 @@ print("OK")
 // Intel; an accepted NVIDIA card (RTX in the name, or compute capability 8 or more) before one that is not, then the
 // most video memory. Run against stand-ins for the PyTorch calls.
 func TestWorkerPicksTheGraphicsDeviceLikeSetup(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not installed")
-	}
+	py := needPython(t)
 	dir := t.TempDir()
 	script := filepath.Join(dir, "worker.py")
 	if err := os.WriteFile(script, workerPy, 0o644); err != nil {
@@ -148,4 +142,14 @@ print("OK")
 	if err != nil || !strings.Contains(string(out), "OK") {
 		t.Fatalf("%v\n%s", err, out)
 	}
+}
+
+// needPython gives a Python that really runs, or skips the test.
+func needPython(t *testing.T) string {
+	t.Helper()
+	py, err := exec.LookPath("python3")
+	if err != nil || exec.Command(py, "-c", "").Run() != nil {
+		t.Skip("python3 not installed")
+	}
+	return py
 }

@@ -4,7 +4,8 @@
 package main
 
 // Role checks for the extension: "is this chat name a subscriber or the owner of the channel?". The extension still
-// reads the badges in the chat page; this is the extra check against someone pretending. What each platform can say:
+// reads the badges in the chat page first and asks only when they are not enough, so an answer can only add rights.
+// What each platform can say:
 //   Rumble   owner and subscribers, from the Live Stream API.
 //   Twitch   owner (the account that logged in) and subscribers (Helix, scope channel:read:subscriptions).
 //   YouTube  owner (the channel title of the account that logged in). Members need a scope this login does not ask for.

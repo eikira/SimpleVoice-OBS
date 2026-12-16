@@ -45,6 +45,10 @@ func (r *relay) soundbiteAddRemote(w http.ResponseWriter, req *http.Request) {
 
 // storeSoundbite takes the uploaded sound, makes the clip and saves it under the given name.
 func (r *relay) storeSoundbite(w http.ResponseWriter, req *http.Request) {
+	if r.eng != nil && r.eng.off() {
+		speechError(w, 409, engineOffMsg)
+		return
+	}
 	if r.sounds == nil {
 		speechError(w, 500, "Soundbites are not available.")
 		return
@@ -137,6 +141,10 @@ func (r *relay) soundbitePlayRemote(w http.ResponseWriter, req *http.Request) {
 
 // soundbitePlay lets the panel play a clip (with its volume) before it is used.
 func (r *relay) soundbitePlay(w http.ResponseWriter, req *http.Request) {
+	if r.eng != nil && r.eng.off() {
+		speechError(w, 409, engineOffMsg)
+		return
+	}
 	name := req.URL.Query().Get("name")
 	if r.sounds == nil || !sbNameRe.MatchString(name) {
 		fail(w, 404, "not found")

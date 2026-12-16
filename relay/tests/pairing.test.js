@@ -13,7 +13,7 @@ function fake(handler) {
 }
 const json = (o) => (req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); };
 
-test('port busy: names the VoiceStudio OBS Connector Relay, shows the panel for itself, calls anything else "another program"', async () => {
+test('port busy: names the VoiceStudio OBS Connector Relay, shows the panel for itself, calls anything else "another program"', { skip: process.platform === 'win32' ? 'Windows shows this in a message box' : false }, async () => {
   const vsRelay = await fake(json({ ok: true, kind: 'voicestudio', protocol: 3 }));
   const other = await fake((req, res) => res.end('hello'));
   const R = await startRelay();

@@ -29,7 +29,7 @@ import (
 //go:embed worker.py
 var workerPy []byte
 
-const version = "1.2.2"
+const version = "1.2.5"
 
 // minExtension is the oldest browser extension this version is made for; the panel tells the user to update an older one.
 const minExtension = "0.3.5"
@@ -309,6 +309,7 @@ func main() {
 	r.media.renamed = r.alerts.renameMedia
 	r.conns = newConnections(filepath.Join(dataDir(), "platform-keys.json"), func(e alertEvent) { r.alerts.emit(e) })
 	r.conns.startAll()
+	r.chat = newChatStyles(chatStylePath())
 	r.pairFile = filepath.Join(dataDir(), "pairing-secret.txt")
 	r.backups = newBackupMgr(r, filepath.Join(dataDir(), "backup-work"))
 	r.pairSecret() // made the first time, so the panel and the extension always find one
@@ -350,7 +351,7 @@ func main() {
 	}
 	logf("SimpleVoice OBS Relay Version %s running on http://%s:%s", version, cfg.host, cfg.port)
 	if !isLocalOnly(cfg.host) {
-		logf("WARNING: listening beyond this PC (%s). Anyone on that network who knows your ID can send speech. Use only a network you trust.", cfg.host)
+		logf("WARNING: listening beyond this PC (%s). Others on that network can have audio made without the secret, and see what your OBS page gets if they know your ID. Use only a network you trust.", cfg.host)
 	}
 
 	runUI(r, cfg) // blocks until the relay should close

@@ -23,7 +23,7 @@ test.after(() => R && R.stop());
 
 test('/info tells the protocol version (the extension needs 4 or more)', async () => {
   const r = await request(R.base, 'GET', '/info');
-  assert.strictEqual(r.json.protocol, 5);
+  assert.strictEqual(r.json.protocol, 6);
   assert.strictEqual(r.json.version, VERSION);
 });
 

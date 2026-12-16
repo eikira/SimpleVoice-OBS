@@ -171,6 +171,10 @@ func (r *relay) v1(w http.ResponseWriter, req *http.Request) {
 			list = r.sounds.entries()
 		}
 		writeJSONNoCORS(w, 200, map[string]interface{}{"soundbites": list})
+	case req.Method == http.MethodPost && req.URL.Path == "/v1/chat/style":
+		if r.paired(w, req) {
+			r.chatStyleCall(w, req)
+		}
 	case req.Method == http.MethodGet && req.URL.Path == "/v1/soundbites/pair":
 		if r.paired(w, req) {
 			writeOK(w) // the extension's "Test" button
@@ -286,6 +290,10 @@ func (r *relay) speech(w http.ResponseWriter, req *http.Request) {
 	text := strings.TrimSpace(p.Input)
 	if text == "" || len([]rune(text)) > maxSpeechChars {
 		speechError(w, 400, "input must be 1 to 4000 characters")
+		return
+	}
+	if r.eng.off() {
+		speechError(w, 503, engineOffMsg)
 		return
 	}
 	var parts []piece
@@ -623,7 +631,7 @@ func (r *relay) panel(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		if json.NewDecoder(io.LimitReader(req.Body, 1024)).Decode(&p) != nil || !r.eng.setMode(p.Mode) {
-			speechError(w, 400, "Choose automatic, graphics card, processor or MLX.")
+			speechError(w, 400, "Choose automatic, graphics card, processor, MLX or none.")
 			return
 		}
 		if err := writeSetting("ENGINE", p.Mode); err != nil {
