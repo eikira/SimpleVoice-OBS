@@ -4,7 +4,7 @@
  * Node for tests (module.exports at the bottom). No browser APIs are needed here.
  *
  * How a chat line reaches OBS: the chat page of a platform -> content script -> background.js -> relay POST /send?id=<chat id>
- * -> relay event stream /events?id=<chat id> -> chat/chat.html. The relay only forwards the fields text, voice, model,
+ * -> relay event "chat" (lib/link.js) -> chat/chat.html. The relay only forwards the fields text, voice, model,
  * user, platform, command and kind, and the text may be 2000 characters, so everything else (colour, avatar, badges,
  * emotes) is packed into the text as a small JSON object (packLine) and unpacked by the chat page (unpackLine).
  */
@@ -364,14 +364,18 @@
       s: sanitizeStyle(raw.s),
       mine: cleanMine(raw.mine),
       removeDeleted: raw.removeDeleted !== false,
-      dv: cleanVoice(raw.dv)
+      dv: cleanVoice(raw.dv),
+      cr: cleanCreditsSettings(raw.cr),
+      em: emojiRules() ? emojiRules().cleanSettings(raw.em) : raw.em
     };
   }
+  // lib/emoji.js, where it is loaded (the background, the settings pages and the tests)
+  function emojiRules() { return root.VSEmoji || (typeof require === 'function' ? require('./emoji.js') : null); }
   function cleanVoice(v) {
     v = v && typeof v === 'object' ? v : {};
     var vol = parseFloat(v.vol);
     return { on: v.on === true, voice: typeof v.voice === 'string' ? v.voice.slice(0, 200) : '', voiceName: typeof v.voiceName === 'string' ? v.voiceName.slice(0, 200) : '',
-      vol: isFinite(vol) ? round2(Math.max(0.1, Math.min(1.5, vol))) : 1 };
+      vol: isFinite(vol) ? round2(Math.max(0.1, Math.min(1.5, vol))) : 1, order: v.order === 'before' ? 'before' : 'after' };
   }
   function cleanMine(list) {
     var seen = {};
@@ -411,6 +415,74 @@
     });
     return sanitizeStyle(out);
   }
+
+  // ---- the credits roll ----
+  var CREDITS_GROUPS = [['rants', 'Rants', 'hRants', 'showRants'], ['gifts', 'Gifted subs', 'hGifts', 'showGifts'], ['subs', 'New subscribers', 'hSubs', 'showSubs'], ['follows', 'New followers', 'hFollows', 'showFollows'], ['chat', 'In the chat', 'hChat', 'showChat']];
+  var CREDITS_DEFAULTS = {
+    title: 'Thanks for being here', closing: 'Thanks for watching!', font: '', size: 40, headSize: 56, color: '#ffffff', headColor: '#5cb3ff', titleColor: '#5cb3ff', closingColor: '#5cb3ff',
+    titleFont: '', headFont: '', nameFont: '', amountFont: '', closingFont: '', loops: 3, time: '',
+    bg: '#000000', bgOpacity: 0, align: 'center', columns: 3, speed: 90, outline: 2,
+    showRants: true, showGifts: true, showSubs: true, showFollows: true, showChat: true, showAmounts: true,
+    hRants: 'Rants', hGifts: 'Gifted subs', hSubs: 'New subscribers', hFollows: 'New followers', hChat: 'In the chat',
+    exclude: 'nightbot,streamelements,streamlabs,moobot,fossabot,wizebot'
+  };
+  var CREDITS_RANGES = { size: [14, 120], headSize: [16, 160], bgOpacity: [0, 100], columns: [1, 4], speed: [20, 400], outline: [0, 8], loops: [1, 20] };
+  function sanitizeCredits(raw) {
+    raw = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    var out = {};
+    Object.keys(CREDITS_DEFAULTS).forEach(function (k) {
+      var d = CREDITS_DEFAULTS[k], v = raw[k];
+      if (typeof d === 'boolean') out[k] = typeof v === 'boolean' ? v : d;
+      else if (typeof d === 'number') { var n = parseFloat(v), r = CREDITS_RANGES[k]; out[k] = isFinite(n) ? Math.max(r[0], Math.min(r[1], n)) : d; }
+      else if (/olor$|^bg$/.test(k)) out[k] = /^#[0-9a-fA-F]{6}$/.test(v) ? v : d;
+      else if (k === 'align') out[k] = v === 'left' || v === 'right' ? v : 'center';
+      else if (/[Ff]ont$/.test(k)) out[k] = typeof v === 'string' && /^[A-Za-z0-9 _-]{0,60}$/.test(v) ? v : d;
+      else if (k === 'time') out[k] = typeof v === 'string' && /^[0-9:]{0,8}$/.test(v) ? v : d;
+      else out[k] = typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, '').slice(0, k === 'exclude' ? 600 : 80) : d;
+    });
+    return out;
+  }
+  // "hh:mm:ss" (or mm:ss, or seconds) as seconds; 0 when there is no usable time
+  function timeSeconds(text) {
+    var m = /^(?:(\d{1,2}):)?(?:(\d{1,2}):)?(\d{1,2})$/.exec(String(text || '').trim());
+    if (!m) return 0;
+    var parts = String(text).trim().split(':').map(Number);
+    return parts.reduce(function (sum, x) { return sum * 60 + x; }, 0);
+  }
+  // made-up names for the preview and the test roll
+  var CREDITS_DEMO = [
+    { name: 'QuietPanda', rant: 50, chat: true }, { name: 'NeonFox', rant: 5, chat: true }, { name: 'IronOwl', gifts: 10, chat: true }, { name: 'PixelCat', gifts: 2 },
+    { name: 'SaltyMoose', sub: true, chat: true }, { name: 'CoffeeAddict', sub: true }, { name: 'NightWizard', follow: true }, { name: 'TurboMouse', follow: true, chat: true },
+    { name: 'DragonPotato', chat: true }, { name: 'GlitchQueen', chat: true }, { name: 'SirReadsALot', chat: true }, { name: 'BananaBread', chat: true },
+    { name: 'CaptainSnack', chat: true }, { name: 'MidnightRider', chat: true }, { name: 'ZeroCool', chat: true }, { name: 'LunaBee', chat: true }
+  ];
+  function cleanCreditsSettings(v) {
+    v = v && typeof v === 'object' ? v : {};
+    var h = parseInt(v.hours, 10);
+    return { on: v.on === true, id: validChatId(v.id) ? v.id : '', hours: h >= 1 && h <= 24 ? h : 6, s: sanitizeCredits(v.s) };
+  }
+  // The list as the page shows it: rants and gifts biggest first, the others in the order people appeared.
+  function creditGroups(s, people) {
+    var skip = {};
+    String(s.exclude || '').split(/[,;\n]+/).forEach(function (n) { n = n.trim().replace(/^@/, '').toLowerCase(); if (n) skip[n] = true; });
+    var list = (Array.isArray(people) ? people : []).filter(function (p) { return p && p.name && !skip[String(p.name).toLowerCase()]; });
+    var pick = {
+      rants: list.filter(function (p) { return p.rant > 0; }).sort(function (a, b) { return b.rant - a.rant; }),
+      gifts: list.filter(function (p) { return p.gifts > 0; }).sort(function (a, b) { return b.gifts - a.gifts; }),
+      subs: list.filter(function (p) { return p.sub; }),
+      follows: list.filter(function (p) { return p.follow; }),
+      chat: list.filter(function (p) { return p.chat; })
+    };
+    return CREDITS_GROUPS.filter(function (g) { return s[g[3]] && pick[g[0]].length; }).map(function (g) {
+      return { key: g[0], head: s[g[2]] || g[1], list: pick[g[0]].map(function (p) {
+        var note = '';
+        if (s.showAmounts && g[0] === 'rants') note = '$' + (Math.round(p.rant * 100) / 100);
+        if (s.showAmounts && g[0] === 'gifts') note = '×' + p.gifts;
+        return { name: String(p.name), note: note };
+      }) };
+    });
+  }
+  function creditsUrl(chat, relayUrl) { return String(relayUrl || '').replace(/\/+$/, '') + '/credits/credits.html?id=' + encodeURIComponent((chat.cr && chat.cr.id) || ''); }
 
   // ---- the address of the chat overlay ----
   // the page that pins, unpins and deletes messages (the relay shows it on its own computer only)
@@ -687,7 +759,7 @@
 
   var api = {
     ELEMENTS: ELEMENTS, ELEMENT_NAMES: ELEMENT_NAMES, FIELDS: FIELDS, MAX_TEXT: MAX_TEXT, PRESETS: PRESETS, PRESET_GROUPS: PRESET_GROUPS, PLATFORMS: PLATFORMS,
-    hideLinks: hideLinks, linksAllowed: linksAllowed, defaults: defaults, sanitizeStyle: sanitizeStyle, sanitizeChat: sanitizeChat, parseRows: parseRows, rowsToString: rowsToString, cleanRows: cleanRows, rowItems: rowItems, SECTIONS: SECTIONS,
+    sanitizeCredits: sanitizeCredits, creditGroups: creditGroups, timeSeconds: timeSeconds, CREDITS_DEMO: CREDITS_DEMO, creditsUrl: creditsUrl, CREDITS_GROUPS: CREDITS_GROUPS, outline: ring, hideLinks: hideLinks, linksAllowed: linksAllowed, defaults: defaults, sanitizeStyle: sanitizeStyle, sanitizeChat: sanitizeChat, parseRows: parseRows, rowsToString: rowsToString, cleanRows: cleanRows, rowItems: rowItems, SECTIONS: SECTIONS,
     randomChatId: randomChatId, validChatId: validChatId, encodeStyle: encodeStyle, decodeStyle: decodeStyle, chatUrl: chatUrl, controlUrl: controlUrl, randomControlKey: randomControlKey, validControlKey: validControlKey, roomId: roomId, styleDiff: styleDiff, badgeType: badgeType, packLine: packLine, unpackLine: unpackLine, presetStyle: presetStyle,
     MAX_MINE: MAX_MINE, saveMine: saveMine, applyPresetTo: applyPresetTo, partCss: partCss, tierOf: tierOf, cleanDon: cleanDon, donLabel: donLabel, donSpoken: donSpoken, moneyWords: moneyWords, cutParts: cutParts, donTitle: donTitle, amountOf: amountOf, randomLine: randomLine
   };

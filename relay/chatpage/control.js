@@ -1,5 +1,5 @@
 /*
- * Chat controls: lists the chat lines as they arrive (event stream /events?id=<chat id>) and sends
+ * Chat controls: lists the chat lines as they arrive (it asks the relay, lib/link.js) and sends
  * pin / unpin / delete orders to POST /chat/control. Everything a viewer wrote is put on the page with textContent.
  */
 (function () {
@@ -56,17 +56,16 @@
   }
 
   function connect() {
-    var es = new EventSource('/events?id=' + encodeURIComponent(id));
-    es.onopen = function () { say('Connected. Waiting for chat: lines from now on are listed here.'); };
-    es.addEventListener('chat', function (ev) {
-      var line;
-      try { line = V.unpackLine(JSON.parse(ev.data)); } catch (e) { return; }
-      if (!line) return;
-      if (line.ctl === 'clear') return Object.keys(rows).forEach(gone);
-      if (line.ctl === 'delete') return line.ids.forEach(gone);
-      if (!line.ctl) add(line);
-    });
-    es.onerror = function () { say('Relay not reachable, trying again...', true); if (es.readyState === 2) setTimeout(connect, 3000); };
+    SVLink.open('', id, {
+      chat: function (text) {
+        var line;
+        try { line = V.unpackLine(JSON.parse(text)); } catch (e) { return; }
+        if (!line) return;
+        if (line.ctl === 'clear') return Object.keys(rows).forEach(gone);
+        if (line.ctl === 'delete') return line.ids.forEach(gone);
+        if (!line.ctl) add(line);
+      }
+    }, function () { say('Connected. Waiting for chat: lines from now on are listed here.'); }, function () { say('Relay not reachable, trying again...', true); });
   }
 
   if (!id || !key) say('This address needs the chat ID and the control key. Copy the Chat controls address from the extension settings (OBS addresses).', true);

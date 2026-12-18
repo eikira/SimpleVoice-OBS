@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Credits roll</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--
+  The credits roll of the VoiceStudio+SimpleVoice OBS Connector. OBS: a Browser Source on your credits scene,
+  URL = the "Credits" address of Settings -> 1. OBS addresses, width and height = your canvas.
+  It starts from the top every time its source goes live on screen.
+-->
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: transparent; }
+  #back { position: fixed; inset: 0; }
+  #roll { position: absolute; left: 0; right: 0; top: 0; padding: 0 5vw; box-sizing: border-box; will-change: transform; line-height: 1.35; font-family: system-ui, sans-serif; }
+  h1, h2 { margin: 0; font-weight: 800; }
+  h1 { margin-bottom: 1em; }
+  h2 { margin: 1.4em 0 .4em; }
+  .names { display: grid; gap: .15em 2em; }
+  .name { font-weight: 600; overflow-wrap: anywhere; }
+  .amount { opacity: .75; font-weight: 400; margin-left: .4em; }
+  .closing { margin-top: 2.5em; font-weight: 800; }
+</style>
+</head>
+<body>
+<div id="back"></div>
+<div id="roll"></div>
+<script src="../lib/chatmaker.js"></script>
+<script src="../lib/link.js"></script>
+<script src="credits.js"></script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 /*
- * Chat overlay page. Draws chat lines that arrive from the relay (event stream /events?id=<chat id>), or demo chat.
+ * Chat overlay page. Draws chat lines that arrive from the relay (the page asks for them, lib/link.js), or demo chat.
  * Address: chat.html?relay=<relay>&id=<chat id>&c=<style>   (c holds only what differs from the defaults)
  * Extra: &demo=1 shows made-up chat, &debug=1 shows the connection state. The settings page embeds this page as the
  * live preview and sends it { type: 'style', s } while you change things. Everything a viewer wrote is put on the
@@ -567,22 +567,21 @@
   /* ------------------------------------------------------------------ relay stream */
   function status(t) { if (Q.has('debug')) { dbg.hidden = false; dbg.textContent = t; } }
   function connect(relay, id) {
-    var es = new EventSource(relay + '/events?id=' + encodeURIComponent(id));
-    es.onopen = function () { status('Connected to the relay. Waiting for chat.'); };
     // chat lines come as the event "chat" (the speech page never sees them); the look arrives as "chatstyle"
-    es.addEventListener('chat', function (ev) {
-      var data; try { data = JSON.parse(ev.data); } catch (e) { return; }
-      var line = V.unpackLine(data); if (!line) return;
-      if (line.ctl === 'clear') return clearAll();
-      if (line.ctl === 'delete') return removeLines(line.ids);
-      if (line.ctl === 'pin') return pinLine(line.id);
-      if (line.ctl === 'unpin') return unpinLine(line.id);
-      status('Chat line from ' + line.user); addChat(line);
-    });
-    es.addEventListener('chatstyle', function (ev) {
-      try { var j = JSON.parse(ev.data); if (j && j.style && !Q.has('c')) configure(j.style); } catch (e) { /* not a style */ }
-    });
-    es.onerror = function () { status('Relay not reachable, trying again...'); if (es.readyState === 2) setTimeout(function () { connect(relay, id); }, 3000); };
+    SVLink.open(relay, id, {
+      chat: function (text) {
+        var data; try { data = JSON.parse(text); } catch (e) { return; }
+        var line = V.unpackLine(data); if (!line) return;
+        if (line.ctl === 'clear') return clearAll();
+        if (line.ctl === 'delete') return removeLines(line.ids);
+        if (line.ctl === 'pin') return pinLine(line.id);
+        if (line.ctl === 'unpin') return unpinLine(line.id);
+        status('Chat line from ' + line.user); addChat(line);
+      },
+      chatstyle: function (text) {
+        try { var j = JSON.parse(text); if (j && j.style && !Q.has('c')) configure(j.style); } catch (e) { /* not a style */ }
+      }
+    }, function () { status('Connected to the relay. Waiting for chat.'); }, function () { status('Relay not reachable, trying again...'); });
   }
 
   /* ------------------------------------------------------------------ demo */
