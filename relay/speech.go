@@ -171,6 +171,14 @@ func (r *relay) v1(w http.ResponseWriter, req *http.Request) {
 			list = r.sounds.entries()
 		}
 		writeJSONNoCORS(w, 200, map[string]interface{}{"soundbites": list})
+	case req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/v1/emoji/"):
+		if r.paired(w, req) {
+			r.emojiCall(w, req)
+		}
+	case req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/v1/credits/"):
+		if r.paired(w, req) {
+			r.creditsCall(w, req)
+		}
 	case req.Method == http.MethodPost && req.URL.Path == "/v1/chat/style":
 		if r.paired(w, req) {
 			r.chatStyleCall(w, req)
@@ -201,7 +209,7 @@ func (r *relay) v1(w http.ResponseWriter, req *http.Request) {
 		r.voiceSaveRemote(w, req)
 	case req.Method == http.MethodPost && req.URL.Path == "/v1/voices/discard":
 		r.voiceDiscardRemote(w, req)
-	case (req.Method == http.MethodGet && req.URL.Path == "/v1/alerts/urls") || (req.Method == http.MethodPost && (req.URL.Path == "/v1/alerts/newid" || req.URL.Path == "/v1/alerts/adopt" || req.URL.Path == "/v1/alerts/test")):
+	case (req.Method == http.MethodGet && req.URL.Path == "/v1/alerts/urls") || (req.Method == http.MethodPost && (req.URL.Path == "/v1/alerts/newid" || req.URL.Path == "/v1/alerts/adopt" || req.URL.Path == "/v1/alerts/test" || req.URL.Path == "/v1/alerts/chatname")):
 		if r.paired(w, req) {
 			r.alertsV1(w, req)
 		}

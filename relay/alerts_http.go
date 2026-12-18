@@ -9,7 +9,7 @@ package main
 //	                              /alerts?id=PLATFORM-ID    (the alerts of one platform)
 //	                              /alerts/media/NAME?id=ID  (a file of the media library, only with a known ID)
 //	panel (this computer only):   /api/alerts/...
-//	extension (signed):           /v1/alerts/urls, /v1/alerts/newid, /v1/alerts/test
+//	extension (signed):           /v1/alerts/urls, /v1/alerts/newid, /v1/alerts/test, /v1/alerts/chatname
 
 import (
 	_ "embed"
@@ -133,7 +133,8 @@ func (r *relay) alertsPanel(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 		writeJSONNoCORS(w, 200, map[string]interface{}{"urls": r.urlsFor(panelBase()), "locked": d.Locked, "styles": d.Styles, "kinds": kinds, "defaults": defaults,
-			"api": r.apiStates(), "platforms": platformOrder})
+			"api": r.apiStates(), "platforms": platformOrder,
+			"items": map[string]alertItem{"media": newItem("media"), "text": newItem("text"), "sound": newItem("sound")}})
 	case req.Method == http.MethodPost && path == "/api/alerts/style":
 		if !guardPanel(w, req) {
 			return
@@ -224,7 +225,10 @@ func (r *relay) alertsPanel(w http.ResponseWriter, req *http.Request) {
 		c, err := sanitizeStyle(s, func(n string) bool { return r.media != nil && r.media.exists(n) })
 		if err != nil {
 			// a missing file only means "no picture yet" in a preview
-			s.Media, s.Sound = "", ""
+			s = migrateStyle(s)
+			for i := range s.Items {
+				s.Items[i].File = ""
+			}
 			if c, err = sanitizeStyle(s, func(string) bool { return false }); err != nil {
 				speechError(w, 400, err.Error())
 				return
@@ -276,6 +280,16 @@ func (r *relay) alertsV1(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		writeJSONNoCORS(w, 200, reply())
+	case "/v1/alerts/chatname":
+		var b struct {
+			Kind, Name, Text string
+			Amount           float64
+		}
+		if !body(&b) {
+			speechError(w, 400, "Bad request.")
+			return
+		}
+		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": a.noteChat(b.Kind, b.Name, b.Text, b.Amount)})
 	case "/v1/alerts/test":
 		var b struct{ Platform, Kind string }
 		if !body(&b) {

@@ -36,7 +36,6 @@
   var blocked = false;
   var played = 0;
   var errors = 0;
-  var es = null;
 
   function num(value, min, max, fallback) {
     var n = parseFloat(value);
@@ -62,7 +61,7 @@
     while (el.log.children.length > 40) el.log.removeChild(el.log.lastChild);
   }
 
-  // "Debug timing" (test build): when a message carries "dbg", the page notes the time of each step and
+  // "Debug timing": when a message carries "dbg", the page notes the time of each step and
   // posts the record to the relay when the message is done. Messages without "dbg" cost nothing.
   function mark(rec, key) { if (rec && rec.t && rec.t[key] === undefined) rec.t[key] = Date.now(); }
   function postRecord(item) {
@@ -186,10 +185,10 @@
   // A message with an intro ("Paul says") needs two clips in two voices. Both are requested at the
   // same time and playing only starts when both have arrived, so there is no pause in the middle.
   // If only the intro fails, the message is still read.
-  function speak(item) {
+  function prepare(item) {
     var rec = item.dbg || null;
     var msgP = fetchClip(item.text, item.voice, item.model, rec);
-    if (!item.intro) return msgP.then(function (blob) { return playAll([blob], rec, item.gain); });
+    if (!item.intro) return msgP.then(function (blob) { return [blob]; });
     var it = item.intro;
     var introP = fetchClip(it.text, it.voice, it.model || item.model)
       .catch(function (err) {
@@ -197,8 +196,80 @@
         return null;
       });
     return Promise.all([introP, msgP]).then(function (blobs) {
-      return playAll(blobs[0] ? [blobs[0], blobs[1]] : [blobs[1]], rec, item.gain);
+      return blobs[0] ? [blobs[0], blobs[1]] : [blobs[1]];
     });
+  }
+
+  function speak(item) {
+    return (item.clips || prepare(item)).then(function (blobs) { return playAll(blobs, item.dbg || null, item.gain); });
+  }
+
+  // ---- the donation voice and the alert of the same donation take turns --------------------------
+  // The voice line arrives with "turn" (what it is about). It is generated at once but held until the matching alert
+  // is there, and then spoken TURN_GAP_MS before or after it, so the two never sound at once. Without an alert
+  // within TURN_WAIT_MS it is spoken on its own.
+  var TURN_GAP_MS = 250, TURN_WAIT_MS = 20000;
+  var held = [];   // voice lines waiting for their alert
+  var alone = [];  // alerts that ended without a voice line: { ins, at }
+
+  function pause() { return new Promise(function (res) { setTimeout(res, TURN_GAP_MS); }); }
+  function nameKey(s) { return String(s || '').replace(/^@/, '').trim().toLowerCase().slice(0, 40); }
+  function sameName(item, ins) { return item.platform === ins.platform && item.turn.kind === ins.kind && nameKey(item.turn.name) === nameKey(ins.who); }
+  function sameAmount(item, ins) { return item.platform === ins.platform && item.turn.kind === ins.kind && item.turn.amount > 0 && Math.abs(item.turn.amount - ins.amount) < 0.005; }
+  function fits(item, ins) { return sameName(item, ins) || sameAmount(item, ins); }
+
+  // The held line for this alert: the same name first, else the same amount (a site may write the name differently).
+  function take(ins, order) {
+    var found = -1;
+    [sameName, sameAmount].forEach(function (same) {
+      for (var i = 0; found < 0 && i < held.length; i++) if (same(held[i], ins) && (!order || held[i].turn.order === order)) found = i;
+    });
+    return found < 0 ? null : held.splice(found, 1)[0];
+  }
+
+  // Speaks a held line now (after the line that is being read), and says when it is done.
+  function say(item) {
+    return new Promise(function (res) {
+      item.done = res;
+      queue.unshift(item);
+      updateStats();
+      pump();
+    });
+  }
+
+  function hold(item) {
+    item.clips = prepare(item);
+    item.clips.catch(function () { /* reported when it is its turn */ });
+    var now = Date.now();
+    alone = alone.filter(function (a) { return now - a.at < TURN_WAIT_MS; });
+    for (var i = 0; i < alone.length; i++) {
+      if (fits(item, alone[i].ins)) { alone.splice(i, 1); queue.push(item); updateStats(); pump(); return; } // the alert was first
+    }
+    held.push(item);
+    setTimeout(function giveUp() {
+      var at = held.indexOf(item);
+      if (at < 0) return;
+      // its alert is there but not through yet (others are playing before it): keep waiting
+      if (alertView.has(function (ins) { return fits(item, ins); })) { setTimeout(giveUp, 2000); return; }
+      held.splice(at, 1);
+      queue.push(item);
+      updateStats();
+      pump();
+    }, TURN_WAIT_MS);
+  }
+
+  function beforeAlert(ins) {
+    var item = take(ins, 'before');
+    if (!item) return null;
+    ins.voiced = true;
+    return say(item).then(pause);
+  }
+
+  function afterAlert(ins) {
+    var item = take(ins);
+    if (item) return pause().then(function () { return say(item); });
+    if (!ins.voiced) alone.push({ ins: ins, at: Date.now() });
+    return null;
   }
 
   function pump() {
@@ -220,6 +291,7 @@
         blocked = true;
         el.banner.style.display = 'flex';
         log('Audio blocked until you click the page', true);
+        if (item.done) item.done(); // an alert never waits for a click
         return;
       }
       errors++;
@@ -229,6 +301,7 @@
       log('ERROR: ' + (err && err.message ? err.message : err), true);
     }).then(function () {
       busy = false;
+      if (item.done && !blocked) item.done();
       updateStats();
       pump();
     });
@@ -258,6 +331,7 @@
       return;
     }
     mark(item.dbg, 'oe');
+    if (item.turn && alertView) { hold(item); return; }
     queue.push(item);
     updateStats();
     pump();
@@ -270,38 +344,35 @@
       document.body.classList.add('debug');
       return;
     }
-    if (es) es.close();
-    es = new EventSource(relay + '/events?id=' + encodeURIComponent(id));
-    es.onopen = function () {
+    SVLink.open(relay, id, {
+      message: function (data) {
+        var item;
+        try { item = JSON.parse(data); } catch (err) { return; }
+        enqueue(item);
+      },
+      // alerts (follows, subscriptions, donations ...) arrive finished from the relay and are only drawn here
+      alert: function (data) {
+        if (!alertView) return;
+        try { alertView.enqueue(JSON.parse(data)); } catch (err) { /* not an alert */ }
+      },
+      // the style of this address changed: show the chat, hide it, or let the frame restyle itself
+      chatstyle: function (data) {
+        try { chatShow(!!JSON.parse(data).style); } catch (err) { /* not a style */ }
+      }
+    }, function () {
       setStatus('Connected to relay');
       log('Connected to relay');
-    };
-    es.onmessage = function (e) {
-      var item;
-      try { item = JSON.parse(e.data); } catch (err) { return; }
-      enqueue(item);
-    };
-    es.addEventListener('alert', function (e) {
-      // alerts (follows, subscriptions, donations ...) arrive finished from the relay and are only drawn here
-      if (!alertView) return;
-      try { alertView.enqueue(JSON.parse(e.data)); } catch (err) { /* not an alert */ }
-    });
-    es.addEventListener('chatstyle', function (e) {
-      // the style of this address changed: show the chat, hide it, or let the frame restyle itself
-      try { chatShow(!!JSON.parse(e.data).style); } catch (err) { /* not a style */ }
-    });
-    es.onerror = function () {
+    }, function () {
       setStatus('Relay not reachable, retrying...', true);
-      if (es.readyState === 2) { // closed by browser: reconnect ourselves
-        setTimeout(connect, 3000);
-      }
-    };
+    });
   }
 
   var alertView = null;
   if (window.SVAlert && document.getElementById('alertroot')) {
     alertView = SVAlert.create(document.getElementById('alertroot'), {
-      mediaUrl: function (n) { return relay + '/alerts/media/' + encodeURIComponent(n) + '?id=' + encodeURIComponent(id); }
+      mediaUrl: function (n) { return relay + '/alerts/media/' + encodeURIComponent(n) + '?id=' + encodeURIComponent(id); },
+      before: beforeAlert,
+      after: afterAlert
     });
   }
 
@@ -327,7 +398,23 @@
       .then(function (j) { chatShow(!!(j && j.style)); }, function () { /* an older relay page cache: no chat */ });
   }
 
+  // The emoji overlay (protocol 6): shown in a frame when the extension has "also on the global address" on.
+  function emojiCheck() {
+    if (!id || !window.fetch) return;
+    fetch(relay + '/emoji/look?id=' + encodeURIComponent(id), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j || !j.ok) return;
+        var f = document.createElement('iframe');
+        f.src = relay + '/emoji/emoji.html?id=' + encodeURIComponent(id);
+        f.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;border:0;background:transparent;pointer-events:none';
+        f.setAttribute('tabindex', '-1');
+        document.body.appendChild(f);
+      }, function () { /* a relay without the emoji overlay */ });
+  }
+
   updateStats();
   connect();
   chatCheck();
+  emojiCheck();
 })();

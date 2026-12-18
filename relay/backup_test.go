@@ -73,8 +73,7 @@ func (e *benv) fill(t *testing.T) {
 	w(filepath.Join(e.r.media.folder(), "party.webm"), strings.Repeat("webm", 1000))
 	w(filepath.Join(e.r.media.folder(), "Das ist ein Bild (1).webp"), "webp")
 	w(filepath.Join(e.r.media.folder(), indexName), `{"party.webm":{"kind":"video","platforms":["twitch"]}}`)
-	s := defaultStyle("twitch", "follow")
-	s.Media = "party.webm"
+	s := withFiles("twitch", "follow", "party.webm", "")
 	if _, err := e.r.alerts.saveStyle(s); err != nil {
 		t.Fatal(err)
 	}

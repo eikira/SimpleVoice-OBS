@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -50,49 +51,25 @@ type alertStyle struct {
 	Event    string  `json:"event"`
 	Name     string  `json:"name"`
 	Enabled  bool    `json:"enabled"`
-	Min      float64 `json:"min"` // the style is used from this amount (money, gifted subs, raid viewers)
-	Max      float64 `json:"max"` // up to this amount; 0 = no upper limit
+	Random   bool    `json:"random"` // in the randomizer: one of the fitting styles that are is picked by chance
+	Min      float64 `json:"min"`    // the style is used from this amount (money, gifted subs, raid viewers)
+	Max      float64 `json:"max"`    // up to this amount; 0 = no upper limit
 
-	Media        string  `json:"media"` // a file name of the media library, "" = none
-	MX           float64 `json:"mx"`    // where the media is on the 16:9 stage, in percent
-	MY           float64 `json:"my"`
-	MW           float64 `json:"mw"`
-	MH           float64 `json:"mh"`
-	Fit          string  `json:"fit"` // contain, cover or fill
-	Sound        string  `json:"sound"`
-	Volume       int     `json:"volume"`
-	Duration     int     `json:"duration"` // milliseconds
-	EndWithMedia bool    `json:"endWithMedia"`
+	Duration     int  `json:"duration"` // milliseconds
+	EndWithMedia bool `json:"endWithMedia"`
 
-	Text         string  `json:"text"` // with {name}, {amount} and {message}
-	TX           float64 `json:"tx"`
-	TY           float64 `json:"ty"`
-	TW           float64 `json:"tw"`
-	TH           float64 `json:"th"`
-	Font         string  `json:"font"`
-	Size         int     `json:"size"`
-	Weight       int     `json:"weight"`
-	Italic       bool    `json:"italic"`
-	Color        string  `json:"color"`
-	HL           string  `json:"hl"` // color of the filled-in parts ({name} and so on)
-	Align        string  `json:"align"`
-	Outline      int     `json:"outline"`
-	OutlineColor string  `json:"outlineColor"`
-	Shadow       bool    `json:"shadow"`
+	Items []alertItem `json:"items"` // in the order of the Layers list: the first is in front
 
-	BoxColor   string `json:"boxColor"`
-	BoxOpacity int    `json:"boxOpacity"`
-	BoxRadius  int    `json:"boxRadius"`
-	BoxPad     int    `json:"boxPad"`
-
-	BorderStyle  string   `json:"borderStyle"` // none, solid, multi, animated
-	BorderW      int      `json:"borderW"`
-	BorderColors []string `json:"borderColors"`
-	BorderSpeed  float64  `json:"borderSpeed"`
+	Loop      bool       `json:"loop"`      // videos and sounds play several times
+	Loops     int        `json:"loops"`     // how often, when Loop is on
+	PerGift   bool       `json:"perGift"`   // gifted subs: the number of gifts says how often
+	GiftSteps []giftStep `json:"giftSteps"` // how often for which number of gifts
 
 	AnimIn  string `json:"animIn"`
 	AnimOut string `json:"animOut"`
 	AnimMs  int    `json:"animMs"`
+
+	legacyFields
 }
 
 // defaultText is what a new style says for each event.
@@ -122,14 +99,11 @@ func eventLabel(platform, kind string) string {
 }
 
 func defaultStyle(platform, event string) alertStyle {
+	text := newItem("text")
+	text.ID, text.Name, text.Text = "t1", "Text 001", defaultText[event]
 	return alertStyle{
-		Platform: platform, Event: event, Name: eventLabel(platform, event), Enabled: true,
-		MX: 30, MY: 5, MW: 40, MH: 60, Fit: "contain", Volume: 80, Duration: 6000,
-		Text: defaultText[event], TX: 10, TY: 72, TW: 80, TH: 18,
-		Font: "Arial", Size: 64, Weight: 700, Color: "#ffffff", HL: "#5cb3ff", Align: "center", Outline: 3, OutlineColor: "#000000", Shadow: true,
-		BoxColor: "#000000", BoxOpacity: 0, BoxRadius: 16, BoxPad: 12,
-		BorderStyle: "none", BorderW: 6, BorderColors: []string{"#5cb3ff", "#ff5c8a", "#ffd25c"}, BorderSpeed: 4,
-		AnimIn: "fade", AnimOut: "fade", AnimMs: 500,
+		Platform: platform, Event: event, Name: eventLabel(platform, event), Enabled: true, Duration: 6000, Loops: 2, GiftSteps: defaultGiftSteps(),
+		Items: []alertItem{text}, AnimIn: "fade", AnimOut: "fade", AnimMs: 500,
 	}
 }
 
@@ -139,6 +113,7 @@ var (
 	reHolder  = regexp.MustCompile(`\{(name|amount|message)\}`)
 	reCur     = regexp.MustCompile(`^[A-Za-z]{1,10}$`)
 	reStyleID = regexp.MustCompile(`^[0-9a-f]{12}$`)
+	reItemID  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,16}$`)
 )
 
 func clampF(v, lo, hi float64) float64 {
@@ -201,8 +176,7 @@ func sanitizeStyle(s alertStyle, mediaOK func(string) bool) (alertStyle, error) 
 	if !validAlertKind(s.Platform, s.Event) {
 		return s, errors.New("This event does not exist for this platform.")
 	}
-	d := defaultStyle(s.Platform, s.Event)
-	out := s
+	out := migrateStyle(s)
 	out.Name = plainText(s.Name, 60)
 	if out.Name == "" {
 		out.Name = eventLabel(s.Platform, s.Event)
@@ -212,58 +186,17 @@ func sanitizeStyle(s alertStyle, mediaOK func(string) bool) (alertStyle, error) 
 	if out.Max != 0 && out.Max < out.Min {
 		return s, errors.New("The highest amount is lower than the lowest amount.")
 	}
-	for _, f := range []struct {
-		name string
-		v    *string
-	}{{"media", &out.Media}, {"sound", &out.Sound}} {
-		*f.v = strings.TrimSpace(*f.v)
-		if *f.v == "" {
-			continue
-		}
-		if *f.v != filepath.Base(*f.v) || strings.HasPrefix(*f.v, ".") || !mediaOK(*f.v) {
-			return s, fmt.Errorf("The %s file \"%s\" is not in the media manager.", f.name, plainText(*f.v, 60))
-		}
+	items, err := sanitizeItems(out.Items, mediaOK)
+	if err != nil {
+		return s, err
 	}
-	if out.Sound != "" && !audioExts[strings.ToLower(filepath.Ext(out.Sound))] {
-		return s, errors.New("The sound must be an audio file.")
-	}
-	// the media may reach far out of the picture: a tall picture made as wide as the screen is more than 300% high
-	out.MX, out.MY = clampF(s.MX, -600, 600), clampF(s.MY, -600, 600)
-	out.MW, out.MH = clampF(s.MW, 1, 600), clampF(s.MH, 1, 600)
-	out.Fit = oneOf(s.Fit, "contain", "cover", "fill")
-	out.Volume = clampI(s.Volume, 0, 100)
+	out.Items = items
 	out.Duration = clampI(s.Duration, 1000, 60000)
-	out.Text = plainText(s.Text, 200)
-	out.TX, out.TY = clampF(s.TX, -50, 150), clampF(s.TY, -50, 150)
-	out.TW, out.TH = clampF(s.TW, 1, 200), clampF(s.TH, 1, 200)
-	if reFont.MatchString(s.Font) {
-		out.Font = s.Font
-	} else {
-		out.Font = d.Font
+	if s.Loops == 0 {
+		out.Loops = 2
 	}
-	out.Size = clampI(s.Size, 8, 400)
-	out.Weight = clampI(s.Weight/100*100, 400, 900)
-	out.Color = goodColor(s.Color, d.Color)
-	out.HL = goodColor(s.HL, d.HL)
-	out.Align = oneOf(s.Align, "center", "left", "right")
-	out.Outline = clampI(s.Outline, 0, 30)
-	out.OutlineColor = goodColor(s.OutlineColor, d.OutlineColor)
-	out.BoxColor = goodColor(s.BoxColor, d.BoxColor)
-	out.BoxOpacity = clampI(s.BoxOpacity, 0, 100)
-	out.BoxRadius = clampI(s.BoxRadius, 0, 200)
-	out.BoxPad = clampI(s.BoxPad, 0, 200)
-	out.BorderStyle = oneOf(s.BorderStyle, "none", "solid", "multi", "animated")
-	out.BorderW = clampI(s.BorderW, 0, 40)
-	out.BorderColors = nil
-	for _, c := range s.BorderColors {
-		if len(out.BorderColors) < 4 && reColor.MatchString(c) {
-			out.BorderColors = append(out.BorderColors, strings.ToLower(c))
-		}
-	}
-	if len(out.BorderColors) == 0 {
-		out.BorderColors = d.BorderColors[:1]
-	}
-	out.BorderSpeed = clampF(s.BorderSpeed, 0.5, 30)
+	out.Loops = clampI(out.Loops, 1, maxPlays)
+	out.GiftSteps = goodGiftSteps(s.GiftSteps)
 	out.AnimIn = oneOf(s.AnimIn, "fade", "none", "slideup", "slidedown", "slideleft", "slideright", "zoom", "bounce")
 	out.AnimOut = oneOf(s.AnimOut, "fade", "none", "slideup", "slidedown", "slideleft", "slideright", "zoom")
 	out.AnimMs = clampI(s.AnimMs, 0, 3000)
@@ -358,23 +291,16 @@ func mediaKindOf(name string) string {
 
 // instruction is the finished thing the OBS page draws.
 func instruction(s alertStyle, e alertEvent, hasMedia func(string) bool) map[string]interface{} {
-	ins := map[string]interface{}{"v": 1, "platform": e.Platform, "kind": e.Kind, "dur": s.Duration, "endWithMedia": s.EndWithMedia, "volume": s.Volume,
-		"box":    map[string]interface{}{"color": s.BoxColor, "opacity": s.BoxOpacity, "radius": s.BoxRadius, "pad": s.BoxPad},
-		"border": map[string]interface{}{"style": s.BorderStyle, "w": s.BorderW, "colors": s.BorderColors, "speed": s.BorderSpeed},
-		"anim":   map[string]interface{}{"in": s.AnimIn, "out": s.AnimOut, "ms": s.AnimMs}}
-	if s.Media != "" && hasMedia(s.Media) {
-		ins["media"] = map[string]interface{}{"name": s.Media, "type": mediaKindOf(s.Media), "x": s.MX, "y": s.MY, "w": s.MW, "h": s.MH, "fit": s.Fit}
-	} else {
-		ins["endWithMedia"] = false
+	items := itemInstructions(s.Items, e, hasMedia)
+	loops := plays(s, e)
+	timed := false // something in it has an end of its own
+	for _, it := range items {
+		if it["type"] == "sound" || it["type"] == "media" && it["kind"] != "image" {
+			timed = true
+		}
 	}
-	if s.Sound != "" && hasMedia(s.Sound) {
-		ins["sound"] = map[string]interface{}{"name": s.Sound}
-	}
-	if parts := fillText(s.Text, e); len(parts) > 0 {
-		ins["text"] = map[string]interface{}{"parts": parts, "x": s.TX, "y": s.TY, "w": s.TW, "h": s.TH, "font": s.Font, "size": s.Size, "weight": s.Weight,
-			"italic": s.Italic, "color": s.Color, "hl": s.HL, "align": s.Align, "outline": s.Outline, "outlineColor": s.OutlineColor, "shadow": s.Shadow}
-	}
-	return ins
+	return map[string]interface{}{"v": 2, "platform": e.Platform, "kind": e.Kind, "dur": s.Duration, "endWithMedia": (s.EndWithMedia || loops > 1) && timed,
+		"who": e.Name, "amount": e.Amount, "loops": loops, "items": items, "anim": map[string]interface{}{"in": s.AnimIn, "out": s.AnimOut, "ms": s.AnimMs}}
 }
 
 // sampleEvent is what the editor's preview and the test button show.
@@ -420,6 +346,8 @@ type alerts struct {
 	mediaOK func(string) bool
 	seen    map[string]time.Time
 	buckets map[string]*bucket
+	last    map[string]string // the style the randomizer took last, per platform and event
+	chat    []*chatNote       // rants and gifts the extension saw in the chat (see alerts_chat.go)
 	now     func() time.Time
 }
 
@@ -434,7 +362,7 @@ const (
 )
 
 func newAlerts(path string, h *hub, mediaOK func(string) bool) *alerts {
-	a := &alerts{path: path, hub: h, mediaOK: mediaOK, seen: map[string]time.Time{}, buckets: map[string]*bucket{}, now: time.Now}
+	a := &alerts{path: path, hub: h, mediaOK: mediaOK, seen: map[string]time.Time{}, buckets: map[string]*bucket{}, last: map[string]string{}, now: time.Now}
 	if b, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(b, &a.data)
 	}
@@ -623,8 +551,11 @@ func (a *alerts) usedBy(media string) []string {
 	defer a.mu.Unlock()
 	var out []string
 	for _, s := range a.data.Styles {
-		if s.Media == media || s.Sound == media {
-			out = append(out, strings.ToUpper(s.Platform[:1])+s.Platform[1:]+": "+s.Name)
+		for _, it := range s.Items {
+			if it.File == media {
+				out = append(out, strings.ToUpper(s.Platform[:1])+s.Platform[1:]+": "+s.Name)
+				break
+			}
 		}
 	}
 	return out
@@ -636,11 +567,10 @@ func (a *alerts) renameMedia(old, now string) {
 	defer a.mu.Unlock()
 	changed := false
 	for i := range a.data.Styles {
-		if a.data.Styles[i].Media == old {
-			a.data.Styles[i].Media, changed = now, true
-		}
-		if a.data.Styles[i].Sound == old {
-			a.data.Styles[i].Sound, changed = now, true
+		for j := range a.data.Styles[i].Items {
+			if a.data.Styles[i].Items[j].File == old {
+				a.data.Styles[i].Items[j].File, changed = now, true
+			}
 		}
 	}
 	if changed {
@@ -648,22 +578,49 @@ func (a *alerts) renameMedia(old, now string) {
 	}
 }
 
-// pick chooses the style for an event: enabled, same platform and event, the amount in range; of several, the one
-// with the highest lowest-amount (the most specific).
+// pick chooses the style for an event: enabled, same platform and event, the amount in range; of several, those
+// with the highest lowest-amount (the most specific). If some of those are in the randomizer, one of them is taken
+// by chance, not the same one twice in a row; otherwise the first.
 func (a *alerts) pick(e alertEvent) (alertStyle, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var best alertStyle
-	found := false
+	var fit []alertStyle
 	for _, s := range a.data.Styles {
 		if !s.Enabled || s.Platform != e.Platform || s.Event != e.Kind || e.Amount < s.Min || (s.Max > 0 && e.Amount > s.Max) {
 			continue
 		}
-		if !found || s.Min > best.Min {
-			best, found = s, true
+		if len(fit) > 0 && s.Min < fit[0].Min {
+			continue
+		}
+		if len(fit) > 0 && s.Min > fit[0].Min {
+			fit = fit[:0]
+		}
+		fit = append(fit, s)
+	}
+	if len(fit) == 0 {
+		return alertStyle{}, false
+	}
+	var pool []alertStyle
+	for _, s := range fit {
+		if s.Random {
+			pool = append(pool, s)
 		}
 	}
-	return best, found
+	if len(pool) == 0 {
+		return fit[0], true
+	}
+	key := e.Platform + "|" + e.Kind
+	if len(pool) > 1 {
+		for i, s := range pool {
+			if s.ID == a.last[key] {
+				pool = append(pool[:i], pool[i+1:]...)
+				break
+			}
+		}
+	}
+	s := pool[rand.Intn(len(pool))]
+	a.last[key] = s.ID
+	return s, true
 }
 
 // allow is the speed limit: a short burst, then about one alert every 1.5 seconds per platform.
@@ -735,6 +692,29 @@ func (a *alerts) deliver(platform string, ins map[string]interface{}) int {
 	return n
 }
 
+// expects says whether an event of this kind would show an alert on the address id.
+func (a *alerts) expects(id, platform, kind string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.lockedLocked(platform) || id != a.data.Global && id != a.data.IDs[platform] {
+		return false
+	}
+	for _, s := range a.data.Styles {
+		if s.Enabled && s.Platform == platform && s.Event == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// expectsAlert also needs the platform to be connected: without it no event arrives.
+func (r *relay) expectsAlert(id, platform, kind string) bool {
+	if r.alerts == nil || !r.alerts.expects(id, platform, kind) {
+		return false
+	}
+	return r.conns == nil || r.conns.states()[platform].State == "ok"
+}
+
 // emit handles an event from a platform connection. The result says what happened (for the log).
 func (a *alerts) emit(e alertEvent) (listeners int, why string) {
 	if !validAlertKind(e.Platform, e.Kind) {
@@ -750,6 +730,9 @@ func (a *alerts) emit(e alertEvent) (listeners int, why string) {
 	}
 	first := a.firstTime(e)
 	ok := first && a.allow(e.Platform)
+	if ok {
+		e = a.chatNameLocked(e)
+	}
 	a.mu.Unlock()
 	if !first {
 		return 0, "repeat"

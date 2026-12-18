@@ -35,8 +35,9 @@ const maxBody = 16 * 1024
 type client struct{ ch chan string }
 
 type hub struct {
-	mu    sync.Mutex
-	rooms map[string]map[*client]struct{}
+	mu      sync.Mutex
+	rooms   map[string]map[*client]struct{}
+	pollers map[string]*poller // pages that ask instead of staying connected (poll.go)
 }
 
 func newHub() *hub { return &hub{rooms: map[string]map[*client]struct{}{}} }
@@ -160,8 +161,17 @@ type payload struct {
 	MaxQueue int    `json:"maxQueue,omitempty"`
 	// Gain makes one message louder or quieter on the OBS page (the donation voice), 0.1 to 1.5.
 	Gain float64 `json:"gain,omitempty"`
+	// Turn is set on the donation voice: the OBS page lets this line and the alert of the same donation take turns.
+	Turn *turn `json:"turn,omitempty"`
 	// Step times for the extension's "Debug timing" (see timing.go). Only present when the extension asks.
 	Dbg *dbgInfo `json:"dbg,omitempty"`
+}
+
+type turn struct {
+	Kind   string  `json:"kind"` // the alert's event: tip, gift, sub or raid
+	Name   string  `json:"name"`
+	Amount float64 `json:"amount"` // money or number of gifts, 0 when unknown
+	Order  string  `json:"order"`  // the voice speaks "after" or "before" the alert
 }
 
 type intro struct {
@@ -205,6 +215,20 @@ func validate(p map[string]interface{}) *payload {
 	}
 	if s, ok := p["platform"].(string); ok {
 		out.Platform = cut(s, 30)
+	}
+	if m, ok := p["turn"].(map[string]interface{}); ok {
+		t := &turn{Order: "after"}
+		t.Kind, _ = str(m["kind"], 10)
+		t.Name, _ = str(m["name"], 100)
+		if n, ok := m["amount"].(float64); ok && n > 0 {
+			t.Amount = n
+		}
+		if m["order"] == "before" {
+			t.Order = "before"
+		}
+		if t.Kind != "" {
+			out.Turn = t
+		}
 	}
 	if raw, present := p["intro"]; present && raw != nil {
 		m, isMap := raw.(map[string]interface{})
@@ -259,13 +283,15 @@ type relay struct {
 	sounds   *soundbites  // sound clips played for :NAME: in a message (nil in tests that do not use them)
 	media    *mediaMgr    // the media library and its converter (nil in tests that do not use it)
 	chat     *chatStyles  // the look of each chat address (chat.go)
+	credits  *credits     // who took part, for the credits roll (credits.go)
+	emoji    *emojiStore  // the look of the emoji overlay (emoji.go)
 	alerts   *alerts      // alert styles, OBS addresses and sending (nil in tests that do not use it)
 	conns    *connections // the logins to the platforms (nil when none is set up)
 	backups  *backupMgr   // backup and restore (nil in tests that do not use it)
 	pairFile string       // the secret that lets the browser extension add soundbites from another computer
 	fmtOnce  sync.Once
 	fmts     []string
-	timing   timingStore // step times of messages that carry "dbg" (test build)
+	timing   timingStore // step times of messages that carry "dbg"
 	extMu    sync.Mutex
 	extVer   string    // the version of the browser extension that called last (it names itself in /status)
 	extSeen  time.Time // and when
@@ -338,6 +364,12 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if r.chatPublic(w, req, path) {
+		return
+	}
+	if r.creditsPublic(w, req, path) {
+		return
+	}
+	if r.emojiPublic(w, req, path) {
 		return
 	}
 
@@ -479,6 +511,10 @@ func (r *relay) send(w http.ResponseWriter, req *http.Request, id string) {
 	if p == nil {
 		fail(w, 400, "invalid payload")
 		return
+	}
+	// no alert will come (no style for it, platform locked or not connected): the voice does not wait
+	if p.Turn != nil && !r.expectsAlert(id, p.Platform, p.Turn.Kind) {
+		p.Turn = nil
 	}
 	if p.Dbg != nil {
 		p.Dbg.T["rs"] = recv

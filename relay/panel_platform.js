@@ -125,6 +125,9 @@
         ev.append(el('b', null, k.label), el('span', null, rule(k.id, s)));
         var st = el('div', 'st'); st.append(document.createTextNode('Style: '), el('strong', null, s.name || 'Style'));
         var sw = el('div', 'sw'); sw.append(toggle('Alert', s.enabled, function (on) { save(s, { enabled: on }); }));
+        var rz = toggle('Randomizer', s.random, function (on) { save(s, { random: on }); });
+        rz.title = 'Of the styles in the randomizer that fit an event (and its amount), one is picked by chance';
+        sw.append(rz);
         var bt = el('div', 'btns');
         var rn = el('button', null, 'Rename');
         rn.onclick = function () { var n = prompt('New name for this style:', s.name || ''); if (n !== null && n.trim() && n.trim() !== s.name) save(s, { name: n.trim() }); };

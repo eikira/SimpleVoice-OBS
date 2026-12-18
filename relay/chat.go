@@ -6,7 +6,7 @@ package main
 // Chat lines (protocol 6). The extension reads the chat of Twitch, YouTube, Rumble and Kick and sends every line
 // here as a "chatline" message. The relay only passes it on: to the ID it was sent to and to every ID in "to"
 // (so one line can appear on the chat address of all platforms, on the address of one platform, and on the global
-// address). A line goes out as the SSE event "chat", never as a plain message, so the speech page ignores it.
+// address). A line goes out as the event "chat", never as a plain message, so the speech page ignores it.
 // The look of the chat (the style) is kept per ID, so an address needs no style in its URL: the chat page asks
 // GET /chat/style?id=. The style is set by the extension with the signed call POST /v1/chat/style.
 //
@@ -18,7 +18,7 @@ package main
 //	                              POST /v1/chat/style  {ids:[ID...], style:{...}|null}
 //
 // This file is the same in SimpleVoice OBS and in the VoiceStudio OBS Connector Relay; the files of the chat page
-// (chatpage/) are copies of extension/chat/* and extension/lib/chatmaker.js.
+// (chatpage/) are copies of extension/chat/*, extension/lib/chatmaker.js and extension/lib/link.js.
 
 import (
 	"bytes"
@@ -36,7 +36,7 @@ import (
 	"time"
 )
 
-//go:embed chatpage/chat.html chatpage/chat.css chatpage/chat.js chatpage/chatmaker.js chatpage/control.html chatpage/control.js
+//go:embed chatpage/chat.html chatpage/chat.css chatpage/chat.js chatpage/chatmaker.js chatpage/link.js chatpage/control.html chatpage/control.js
 var chatPage embed.FS
 
 const (
@@ -187,6 +187,14 @@ func (r *relay) chatPublic(w http.ResponseWriter, req *http.Request, path string
 		if path == "/chat/control.js" {
 			file, ctype = "chatpage/control.js", "application/javascript; charset=utf-8"
 		}
+	case "/poll":
+		if req.Method != http.MethodGet {
+			return false
+		}
+		r.poll(w, req)
+		return true
+	case "/lib/link.js":
+		file, ctype = "chatpage/link.js", "application/javascript; charset=utf-8"
 	case "/lib/chatmaker.js":
 		file, ctype = "chatpage/chatmaker.js", "application/javascript; charset=utf-8"
 	case "/chat/style":
@@ -396,7 +404,7 @@ func (r *relay) chatStyleCall(w http.ResponseWriter, req *http.Request) {
 			chatV1JSON(w, 400, map[string]interface{}{"ok": false, "error": "invalid style"})
 			return
 		}
-		style = buf.String() // one line, so it can travel in an event stream
+		style = buf.String() // one line, so it can travel as one event
 	}
 	for _, id := range in.IDs {
 		if !idRe.MatchString(id) {

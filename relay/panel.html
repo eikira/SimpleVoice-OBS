@@ -126,6 +126,7 @@
 </section>
 <section class="page" id="page-backup" hidden>
 <div class="head"><div><h1>Backup &amp; restore</h1><p>Save your settings, voices, soundbites and media in one file (or one per part), and bring them back later or on another computer.</p></div></div>
+<div class="cols"><div>
 <h2>Make a backup</h2>
 <div class="card" id="bk-make">
 <div id="bk-sections"></div>
@@ -140,6 +141,7 @@
 <div id="bk-unlock" hidden style="margin-top:8px"><div class="small">Type the password once more to unlock the download.</div><div class="row"><input type="password" id="bk-pw3" class="grow" autocomplete="off"><button class="main" id="bk-unlockbtn">Unlock</button></div></div>
 <div id="bk-parts" style="margin-top:8px"></div>
 <div class="row" style="margin-top:8px"><button id="bk-new" hidden>New backup</button><span class="small" id="bk-runmsg"></span></div></div>
+</div><div>
 <h2>Restore</h2>
 <div class="card"><div class="plain">Choose a backup file. Files with the same name are replaced. Before anything is replaced a safety copy of those files is saved, so a restore can be undone.</div>
 <div class="row" style="margin-top:6px"><input type="file" id="rs-file" accept=".zip" class="grow"><button id="rs-load">Read backup</button></div><div class="small" id="rs-msg"></div>
@@ -147,6 +149,7 @@
 <div id="rs-pwbox" hidden class="row"><input type="password" id="rs-pw" class="grow" placeholder="Password of this backup" autocomplete="off"></div>
 <div class="row" style="margin-top:8px"><button class="main" id="rs-go">Restore</button><button id="rs-cancel">Cancel</button></div>
 <div class="bar" id="rs-bar" hidden><div class="fill" id="rs-fill" style="width:0"></div></div><div class="small" id="rs-result"></div></div></div>
+</div></div>
 </section>
 <section class="page" id="page-rumble" hidden></section>
 <section class="page" id="page-youtube" hidden></section>

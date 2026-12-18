@@ -35,33 +35,55 @@ func listen(h *hub, id string) *client {
 	return c
 }
 
+// withFiles is a default style with a picture or video and a sound.
+func withFiles(platform, event, media, sound string) alertStyle {
+	s := defaultStyle(platform, event)
+	if media != "" {
+		m := newItem("media")
+		m.File = media
+		s.Items = append(s.Items, m)
+	}
+	if sound != "" {
+		m := newItem("sound")
+		m.File = sound
+		s.Items = append(s.Items, m)
+	}
+	return s
+}
+
 func TestStyleSanitizing(t *testing.T) {
 	ok := func(n string) bool { return n == "party.webm" || n == "ding.m4a" }
-	s := defaultStyle("twitch", "follow")
-	s.Media, s.Sound = "party.webm", "ding.m4a"
-	s.Size, s.Weight, s.Duration, s.Volume = 99999, 650, 5, 500
-	s.Color, s.Font = "red; background:url(x)", "Bad;Font{}"
-	s.BorderColors = []string{"#abc", "#112233", "javascript:1", "#445566", "#778899", "#aabbcc"}
-	s.Text = "Hi {name}‮\x00\n<b>x</b>"
+	s := withFiles("twitch", "follow", "party.webm", "ding.m4a")
+	s.Duration = 5
+	x := &s.Items[0]
+	x.Size, x.Weight = 99999, 650
+	s.Items[1].Volume = 500
+	x.Color, x.Font = "red; background:url(x)", "Bad;Font{}"
+	x.Border.Colors = []string{"#abc", "#112233", "javascript:1", "#445566", "#778899", "#aabbcc"}
+	x.Text = "Hi {name}‮\x00\n<b>x</b>"
 	c, err := sanitizeStyle(s, ok)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Size != 400 || c.Weight != 600 || c.Duration != 1000 || c.Volume != 100 || c.Color != "#ffffff" || c.Font != "Arial" {
+	y := c.Items[0]
+	if y.Size != 400 || y.Weight != 600 || c.Duration != 1000 || c.Items[1].Volume != 100 || y.Color != "#ffffff" || y.Font != "Arial" {
 		t.Fatalf("%+v", c)
 	}
-	if len(c.BorderColors) != 4 || c.BorderColors[0] != "#112233" {
-		t.Fatalf("colors %v", c.BorderColors)
+	if len(y.Border.Colors) != 4 || y.Border.Colors[0] != "#112233" {
+		t.Fatalf("colors %v", y.Border.Colors)
 	}
-	if strings.ContainsAny(c.Text, "‮\x00\n") {
-		t.Fatalf("control characters stayed: %q", c.Text)
+	if !strings.Contains(y.Text, "\n<b>x</b>") {
+		t.Fatalf("the second line is gone: %q", y.Text)
+	}
+	if strings.ContainsAny(y.Text, "‮\x00") {
+		t.Fatalf("control characters stayed: %q", y.Text)
 	}
 	for _, bad := range []alertStyle{
 		{Platform: "twitch", Event: "raid2"},
 		{Platform: "rumble", Event: "raid"},
-		func() alertStyle { x := defaultStyle("twitch", "follow"); x.Media = "../etc/passwd"; return x }(),
-		func() alertStyle { x := defaultStyle("twitch", "follow"); x.Media = "nope.webm"; return x }(),
-		func() alertStyle { x := defaultStyle("twitch", "follow"); x.Sound = "party.webm"; return x }(),
+		withFiles("twitch", "follow", "../etc/passwd", ""),
+		withFiles("twitch", "follow", "nope.webm", ""),
+		withFiles("twitch", "follow", "", "party.webm"),
 		func() alertStyle { x := defaultStyle("twitch", "tip"); x.Min, x.Max = 10, 5; return x }(),
 	} {
 		if _, err := sanitizeStyle(bad, ok); err == nil {
@@ -130,8 +152,7 @@ func TestPickByAmount(t *testing.T) {
 
 func TestEmitDeliversToPlatformAndGlobalAndSetsLimits(t *testing.T) {
 	a, h, _ := newTestAlerts(t, "party.webm")
-	s := defaultStyle("twitch", "follow")
-	s.Media = "party.webm"
+	s := withFiles("twitch", "follow", "party.webm", "")
 	if _, err := a.saveStyle(s); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +178,7 @@ func TestEmitDeliversToPlatformAndGlobalAndSetsLimits(t *testing.T) {
 	}
 	line := <-plat.ch
 	<-glob.ch
-	if !strings.HasPrefix(line, "event: alert\ndata: {") || !strings.Contains(line, `"name":"party.webm"`) || !strings.Contains(line, `"type":"video"`) {
+	if !strings.HasPrefix(line, "event: alert\ndata: {") || !strings.Contains(line, `"name":"party.webm"`) || !strings.Contains(line, `"kind":"video"`) {
 		t.Fatalf("%s", line)
 	}
 	select {
@@ -408,8 +429,7 @@ func TestPanelAlertCallsAreLocalOnly(t *testing.T) {
 func TestMediaDeleteAsksWhenAStyleUsesTheFile(t *testing.T) {
 	r := alertRelay(t)
 	os.WriteFile(filepath.Join(r.media.folder(), "party.webm"), []byte("x"), 0o644)
-	s := defaultStyle("twitch", "follow")
-	s.Media = "party.webm"
+	s := withFiles("twitch", "follow", "party.webm", "")
 	if _, err := r.alerts.saveStyle(s); err != nil {
 		t.Fatal(err)
 	}
@@ -518,20 +538,22 @@ func TestFirstExtensionKeepsItsAddress(t *testing.T) {
 
 // The media box may reach far out of the picture (a tall picture as wide as the screen is over 300% high); the text box may not.
 func TestStyleBoxLimits(t *testing.T) {
-	s := alertStyle{Platform: "twitch", Event: "follow", Name: "x", MX: -400, MY: -108, MW: 100, MH: 316, TX: -400, TY: 900, TW: 900, TH: 900}
+	s := alertStyle{Platform: "twitch", Event: "follow", Name: "x", Items: []alertItem{
+		{Type: "media", X: -400, Y: -108, W: 100, H: 316}, {Type: "text", X: -400, Y: 900, W: 900, H: 900}}}
 	out, err := sanitizeStyle(s, func(string) bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.MX != -400 || out.MY != -108 || out.MW != 100 || out.MH != 316 {
-		t.Fatalf("media box: %+v", out)
+	m, x := out.Items[0], out.Items[1]
+	if m.X != -400 || m.Y != -108 || m.W != 100 || m.H != 316 {
+		t.Fatalf("media box: %+v", m)
 	}
-	if out.TX != -50 || out.TY != 150 || out.TW != 200 || out.TH != 200 {
-		t.Fatalf("text box: %+v", out)
+	if x.X != -50 || x.Y != 150 || x.W != 200 || x.H != 200 {
+		t.Fatalf("text box: %+v", x)
 	}
-	s.MW, s.MH, s.MX = 9000, 0, 9000
-	if out, _ = sanitizeStyle(s, func(string) bool { return true }); out.MW != 600 || out.MH != 1 || out.MX != 600 {
-		t.Fatalf("limits: %+v", out)
+	s.Items[0].W, s.Items[0].H, s.Items[0].X = 9000, 0, 9000
+	if out, _ = sanitizeStyle(s, func(string) bool { return true }); out.Items[0].W != 600 || out.Items[0].H != 1 || out.Items[0].X != 600 {
+		t.Fatalf("limits: %+v", out.Items[0])
 	}
 }
 
@@ -539,12 +561,12 @@ func TestStyleBoxLimits(t *testing.T) {
 func TestStylesFollowRenamedMedia(t *testing.T) {
 	r := alertRelay(t)
 	r.alerts.mu.Lock()
-	r.alerts.data.Styles = append(r.alerts.data.Styles, alertStyle{ID: "s1", Platform: "twitch", Event: "follow", Name: "x", Media: "old.webm", Sound: "old.webm"}, alertStyle{ID: "s2", Platform: "twitch", Event: "sub", Name: "y", Media: "other.webm"})
+	r.alerts.data.Styles = append(r.alerts.data.Styles, alertStyle{ID: "s1", Platform: "twitch", Event: "follow", Name: "x", Items: []alertItem{{Type: "media", File: "old.webm"}, {Type: "sound", File: "old.webm"}}}, alertStyle{ID: "s2", Platform: "twitch", Event: "sub", Name: "y", Items: []alertItem{{Type: "media", File: "other.webm"}}})
 	r.alerts.mu.Unlock()
 	r.alerts.renameMedia("old.webm", "new.webm")
 	s1, _ := r.alerts.style("s1")
 	s2, _ := r.alerts.style("s2")
-	if s1.Media != "new.webm" || s1.Sound != "new.webm" || s2.Media != "other.webm" {
+	if s1.Items[0].File != "new.webm" || s1.Items[1].File != "new.webm" || s2.Items[0].File != "other.webm" {
 		t.Fatalf("%+v %+v", s1, s2)
 	}
 }

@@ -1,5 +1,6 @@
 /* SimpleVoice control panel: the style editor. It opens in place of a platform's alert list.
-   Stage with the layers on the left, the settings of the chosen layer on the right.
+   Stage with the add buttons and the layers on the left, the settings of the chosen item on the right.
+   A style holds any number of pictures or videos, texts and sounds; the "Layers" list is their order (top = in front).
    A style is saved by itself as soon as it has a name. "Discard" goes back to how it was when the editor opened; "Save style" saves and stays; "Back" returns to the alerts. */
 (function () {
   'use strict';
@@ -9,21 +10,35 @@
   var animIn = ['fade', 'none', 'slideup', 'slidedown', 'slideleft', 'slideright', 'zoom', 'bounce'];
   var animOut = ['fade', 'none', 'slideup', 'slidedown', 'slideleft', 'slideright', 'zoom'];
   var mediaKind = { video: 'Video', audio: 'Sound', image: 'Picture', anim: 'Animated picture' };
+  var TYPES = { media: 'Media', text: 'Text', sound: 'Sound' };
+  var DIRS = [['cw', 'Clockwise'], ['ccw', 'Counterclockwise'], ['lr', 'Left to right'], ['rl', 'Right to left'], ['tb', 'Top to bottom'], ['bt', 'Bottom to top']];
+  var FADES = [['smooth', 'Smooth (S-curve)'], ['linear', 'Linear'], ['easein', 'Ease in'], ['easeout', 'Ease out'], ['none', 'None (solid 50 %)']];
+  var SHAPE_NAMES = { rect: 'Rectangle', circle: 'Circle', oval: 'Oval', squircle: 'Squircle', capsule: 'Capsule', triangle: 'Triangle', diamond: 'Diamond', pentagon: 'Pentagon',
+    hexagon: 'Hexagon', octagon: 'Octagon', parallelogram: 'Parallelogram', cut: 'Cut corners', star: 'Star', burst: 'Burst', heart: 'Heart', shield: 'Shield',
+    bubble: 'Speech bubble', cloud: 'Cloud', blob: 'Blob', ticket: 'Ticket' };
+  var MAX_ITEMS = 24;
 
   SV.alerts = { open: open };
 
   function debounce(f, ms) { var t; return function () { clearTimeout(t); t = setTimeout(f, ms); }; }
+  function copy(o) { return JSON.parse(JSON.stringify(o)); }
+  function newId() { var a = new Uint8Array(4); crypto.getRandomValues(a); return Array.from(a, function (b) { return (b + 256).toString(16).slice(1); }).join(''); }
 
   function open(p, style, kind) {
     var data = SV.platformData(), host = SV.platformHost(p);
-    var original = style ? JSON.parse(JSON.stringify(style)) : null;
-    var s = style ? JSON.parse(JSON.stringify(style)) : Object.assign({}, data.defaults[p][kind], { id: '', name: '', enabled: true });
+    var original = style ? copy(style) : null;
+    var s = style ? copy(style) : Object.assign(copy(data.defaults[p][kind]), { id: '', name: '', enabled: true });
+    s.items = s.items || [];
     var kindLabel = (data.kinds[p].filter(function (k) { return k.id === kind; })[0] || {}).label || '';
-    var layer = 'style', dirty = false, saving = null, closed = false;
-    var unit = '%';                                          // how positions and sizes are shown: % of the picture or pixels of a 1920x1080 picture
-    var locks = { media: { h: false, v: false }, text: { h: false, v: false } }; // movement locks: for this editing session only
+    var view = 'style';                 // what the right side shows: 'style' or an item's ID
+    var current = {};                   // the chosen item of each type: the buttons under the picture mean these
+    var marked = null;                  // the item marked in the Layers list and on the picture
+    var listOpen = false, renaming = null, openFolds = {};
+    var dirty = false, saving = null, closed = false;
+    var unit = '%';                     // how positions and sizes are shown: % of the picture or pixels of a 1920x1080 picture
+    var locks = {};                     // movement locks per item, for this editing session only
     var STAGE_W = 1920, STAGE_H = 1080;
-    var MEDIA_MAX = 600, TEXT_MAX = 200;                     // the largest box in % (the relay keeps the same limits)
+    var MEDIA_MAX = 600, TEXT_MAX = 200; // the largest box in % (the relay keeps the same limits)
 
     SV.platformEditor(p, true);
     host.textContent = '';
@@ -31,54 +46,132 @@
     // ---- header ----
     var crumb = el('div', 'crumb'), home = el('a', null, SV.names[p]), alerts = el('a', null, 'Alerts'), here = el('span');
     home.href = alerts.href = '#' + p;
-    home.onclick = alerts.onclick = function (e) { e.preventDefault(); close(); };
+    home.onclick = alerts.onclick = function (e) { e.preventDefault(); back.onclick(); };
     crumb.append(home, document.createTextNode(' › '), alerts, document.createTextNode(' › '), here);
     var head = el('div', 'head'), title = el('h1'), acts = el('div', 'acts');
     var test = el('button', null, 'Test alert'), discard = el('button', null, 'Discard'), done = el('button', 'main', 'Save style'), back = el('button', null, 'Back');
     acts.append(test, discard, done, back);
     head.append(title, acts);
     var msg = el('div', 'small');
-    function names() { var n = s.name.trim() || 'New style'; title.textContent = n; here.textContent = n + ' (' + kindLabel + ')'; }
-    names();
+    var unsaved = el('div', 'unsaved');
+    unsaved.setAttribute('role', 'alert');
+    unsaved.append(el('b', null, 'NOT SAVED! Give the style a name.'), el('span', null, 'Without a name nothing of this style is kept. It is saved by itself from then on.'));
+    var toName = el('button', null, 'Type the name'); toName.onclick = function () { show('style'); focusName(); };
+    unsaved.append(toName);
+    var nameInput = null;
+    function focusName() { if (nameInput) { nameInput.focus(); nameInput.select(); } }
+    function names() {
+      var n = s.name.trim() || 'New style'; title.textContent = n; here.textContent = n + ' (' + kindLabel + ')';
+      unsaved.hidden = !!s.name.trim();
+      if (nameInput) nameInput.classList.toggle('missing', !s.name.trim());
+    }
 
     // ---- left: stage, add buttons, layers ----
     var left = el('div', 'left'), stage = el('div', 'stage');
     var live = el('div'); live.style.cssText = 'position:absolute;inset:0'; stage.append(live);
     var handles = el('div'); handles.style.cssText = 'position:absolute;inset:0'; stage.append(handles);
-    var adds = el('div', 'row');
+    var adds = el('div', 'adds');
     var addMedia = el('button', null, 'Add media (video, GIF, WebP, PNG)'), addText = el('button', null, 'Add text'), addSound = el('button', null, 'Add sound');
-    adds.append(addMedia, addText, addSound);
+    var layersButton = el('button', 'layersbtn', 'Layers');
+    var addRow = el('div', 'row'); addRow.append(addMedia, addText, addSound);
+    adds.append(addRow, layersButton);
+    var layerList = el('div', 'layerlist');
     var layersBox = el('div', 'layers');
-    left.append(stage, adds, layersBox);
+    left.append(stage, adds, layerList, layersBox);
     var right = el('div', 'right card');
     var ed = el('div', 'ed'); ed.append(left, right);
-    host.append(crumb, head, msg, ed);
+    host.append(crumb, head, unsaved, msg, ed);
 
     var player = SVAlert.create(live, { mediaUrl: function (n) { return '/api/media/file?name=' + encodeURIComponent(n); } });
 
+    // ---- the items ----
+    function byId(id) { return s.items.filter(function (it) { return it.id === id; })[0] || null; }
+    function chosen(type) {
+      var it = byId(current[type]);
+      if (it && it.type === type) return it;
+      it = s.items.filter(function (x) { return x.type === type; })[0] || null;
+      current[type] = it ? it.id : null;
+      return it;
+    }
+    function freeName(type) {
+      var used = {};
+      s.items.forEach(function (it) { used[it.name] = true; });
+      for (var n = 1; ; n++) { var name = TYPES[type] + ' ' + ('00' + n).slice(-3); if (!used[name]) return name; }
+    }
+    // a new item goes on top: in front of everything else
+    function add(type) {
+      if (s.items.length >= MAX_ITEMS) { msg.className = 'small warn'; msg.textContent = 'A style can have at most ' + MAX_ITEMS + ' items.'; return; }
+      var it = copy(data.items[type]);
+      it.id = newId(); it.name = freeName(type);
+      if (type === 'text') it.text = (data.defaults[p][kind].items[0] || {}).text || '{name}';
+      // a second one does not hide exactly behind the first
+      var same = s.items.filter(function (x) { return x.type === type; }).length;
+      if (type !== 'sound' && same) { it.x += same * 3; it.y += type === 'text' ? -same * 8 : same * 3; }
+      s.items.unshift(it);
+      current[type] = it.id; marked = it.id;
+      changed(); show(it.id);
+      if (type !== 'text' && pickers[0]) pickers[0].sl.focus();
+    }
+    // a copy with all its settings, just in front of the original and a little aside
+    function duplicate(it) {
+      if (s.items.length >= MAX_ITEMS) return;
+      var c = copy(it);
+      c.id = newId(); c.name = freeName(it.type);
+      if (it.type !== 'sound') { c.x += 3; c.y += 3; }
+      s.items.splice(s.items.indexOf(it), 0, c);
+      current[c.type] = c.id; marked = c.id;
+      changed(); drawLayers(); drawHandles();
+    }
+    function remove(it) {
+      s.items = s.items.filter(function (x) { return x !== it; });
+      current[it.type] = null; marked = null;
+      changed(); show('style');
+    }
+    function move(from, to) {
+      if (to < 0 || to >= s.items.length || from === to) return;
+      s.items.splice(to, 0, s.items.splice(from, 1)[0]);
+      changed(); drawLayers(); drawHandles();
+    }
+    function mark(it) { marked = it.id; current[it.type] = it.id; drawLayers(); drawHandles(); }
+    function show(what) {
+      view = what;
+      var it = byId(what);
+      if (it) { current[it.type] = it.id; marked = it.id; }
+      drawLayers(); drawProps(); drawHandles();
+    }
+
     // ---- saving ----
     function persist() {
-      if (!s.name.trim()) { msg.className = 'small'; msg.textContent = 'Give the style a name. It is saved by itself from then on.'; return Promise.resolve(false); }
+      if (!s.name.trim()) return Promise.resolve(false);
       if (saving) return saving.then(persist);
       saving = SV.post('/api/alerts/style', s).then(function (r) {
         saving = null;
         if (!r.ok) { msg.className = 'small warn'; msg.textContent = r.j.error || 'It did not work.'; return false; }
-        s.id = r.j.style.id; msg.className = 'small'; msg.textContent = 'Saved';
+        s.id = r.j.style.id; msg.className = 'small saved'; msg.textContent = 'Saved';
         return true;
       });
       return saving;
     }
     var autosave = debounce(persist, 700);
     var restage = debounce(stageDraw, 250);
-    function changed() { dirty = true; names(); autosave(); restage(); }
+    function changed() {
+      dirty = true; names(); autosave(); restage();
+      if (!s.name.trim()) { msg.textContent = ''; unsaved.classList.remove('pulse'); void unsaved.offsetWidth; unsaved.classList.add('pulse'); }
+    }
 
     function close() {
       if (closed) return;
       closed = true; clearInterval(poll); drawer(false); player.destroy();
       SV.platformEditor(p, false);
     }
-    done.onclick = function () { persist(); };   // only saves: Back goes to the alerts
-    back.onclick = function () { (s.name.trim() ? persist() : Promise.resolve(true)).then(function (ok) { if (ok) close(); }); };
+    done.onclick = function () { if (!s.name.trim()) { show('style'); focusName(); return; } persist(); }; // only saves: Back goes to the alerts
+    back.onclick = function () {
+      if (!s.name.trim()) {
+        if (dirty && !confirm('This style has no name, so it is NOT SAVED.\n\nLeave and lose it?')) { show('style'); focusName(); return; }
+        close(); return;
+      }
+      persist().then(function (ok) { if (ok) close(); });
+    };
     discard.onclick = function () {
       if (dirty && !confirm('Throw away your changes to this style?')) return;
       var undo = !s.id ? Promise.resolve() : original ? SV.post('/api/alerts/style', original) : SV.post('/api/alerts/style/delete', { id: s.id });
@@ -91,77 +184,101 @@
       });
     };
 
-    // ---- field helpers ----
+    // ---- field helpers: o is the style, an item, or a part of an item ----
     function field(label, input, wide) { var l = el('label', 'f' + (wide ? ' wide' : '')); l.append(document.createTextNode(label), input); return l; }
-    function text(key, o) {
-      var i = el('input'); i.type = 'text'; i.value = s[key] == null ? '' : s[key];
-      if (o && o.max) i.maxLength = o.max;
-      if (o && o.list) i.setAttribute('list', o.list);
-      if (o && o.ph) i.placeholder = o.ph;
-      i.oninput = function () { s[key] = i.value; changed(); };
+    function text(o, key, opt) {
+      var i = el('input'); i.type = 'text'; i.value = o[key] == null ? '' : o[key];
+      if (opt && opt.max) i.maxLength = opt.max;
+      if (opt && opt.list) i.setAttribute('list', opt.list);
+      if (opt && opt.ph) i.placeholder = opt.ph;
+      i.oninput = function () { o[key] = i.value; changed(); };
       return i;
     }
-    function num(key, min, max, step) {
-      var i = el('input'); i.type = 'number'; i.min = min; i.max = max; i.step = step || 1; i.value = s[key];
-      i.oninput = function () { var n = parseFloat(i.value); if (isFinite(n)) { s[key] = n; changed(); } };
+    function num(o, key, min, max, step) {
+      var i = el('input'); i.type = 'number'; i.min = min; i.max = max; i.step = step || 1; i.value = o[key];
+      i.oninput = function () { var n = parseFloat(i.value); if (isFinite(n)) { o[key] = n; changed(); } };
       return i;
     }
-    function sel(key, opts) {
+    function sel(o, key, opts, after) {
       var i = el('select');
-      opts.forEach(function (o) { var op = el('option', null, Array.isArray(o) ? o[1] : o); op.value = Array.isArray(o) ? o[0] : o; i.append(op); });
-      var isNum = typeof s[key] === 'number'; i.value = String(s[key]);
-      i.onchange = function () { s[key] = isNum ? parseFloat(i.value) : i.value; changed(); };
+      opts.forEach(function (x) { var op = el('option', null, Array.isArray(x) ? x[1] : x); op.value = Array.isArray(x) ? x[0] : x; i.append(op); });
+      i.value = String(o[key]);
+      i.onchange = function () { o[key] = i.value; changed(); if (after) after(); };
       return i;
     }
-    function col(key) { var i = el('input'); i.type = 'color'; i.value = (s[key] || '#ffffff').slice(0, 7); i.oninput = function () { s[key] = i.value; changed(); }; return i; }
-    function chk(key, label) {
-      var l = el('label', 'f inline wide'), i = el('input'); i.type = 'checkbox'; i.checked = !!s[key];
-      i.onchange = function () { s[key] = i.checked; changed(); };
+    function col(o, key) { var i = el('input'); i.type = 'color'; i.value = (o[key] || '#ffffff').slice(0, 7); i.oninput = function () { o[key] = i.value; changed(); }; return i; }
+    function chk(o, key, label, after) {
+      var l = el('label', 'f inline wide'), i = el('input'); i.type = 'checkbox'; i.checked = !!o[key];
+      i.onchange = function () { o[key] = i.checked; changed(); if (after) after(); };
       l.append(i, document.createTextNode(label)); return l;
     }
     function group(title, parts) {
       var g = el('section', 'pgroup'); g.append(el('h3', null, title));
       var gr = el('div', 'grid2'); parts.forEach(function (x) { gr.append(x); }); g.append(gr); return g;
     }
+    // a section that folds open and closed, and stays as it was while you work
+    function fold(key, title, state, parts) {
+      var d = el('details', 'pgroup fold'), sm = el('summary');
+      sm.append(el('h3', null, title), el('span', 'small', state));
+      d.open = !!openFolds[key];
+      d.ontoggle = function () { openFolds[key] = d.open; };
+      var gr = el('div', 'grid2'); parts.forEach(function (x) { gr.append(x); });
+      d.append(sm, gr);
+      return d;
+    }
+    // up to four colors
+    function colorRow(o, key, max) {
+      var w = el('div', 'row wide');
+      function draw() {
+        w.textContent = '';
+        o[key] = (o[key] && o[key].length ? o[key] : ['#ffffff']).slice(0, max);
+        o[key].forEach(function (c, i) { var ci = el('input'); ci.type = 'color'; ci.value = c; ci.title = 'Color ' + (i + 1); ci.oninput = function () { o[key][i] = ci.value; changed(); }; w.append(ci); });
+        if (o[key].length < max) { var a = el('button', null, '+'); a.title = 'Add a color'; a.onclick = function () { o[key].push('#ffffff'); draw(); changed(); }; w.append(a); }
+        if (o[key].length > 1) { var r = el('button', null, '-'); r.title = 'Remove the last color'; r.onclick = function () { o[key].pop(); draw(); changed(); }; w.append(r); }
+      }
+      draw();
+      var box = el('div', 'f wide'); box.append(document.createTextNode('Colors (up to ' + max + ')'), w); return box;
+    }
     var fontList = el('datalist'); fontList.id = 'fonts-' + p; fonts.forEach(function (f) { var o = el('option'); o.value = f; fontList.append(o); }); host.append(fontList);
 
     // ---- the pickers of the media manager (the only place files come from) ----
     var pickers = [];
-    function filePicker(key, want, none) {
+    function filePicker(it, want, none, label) {
       var sl = el('select'); sl.className = 'grow';
       function fill() {
         var files = SV.media.files().filter(function (f) { return want.indexOf(f.kind) >= 0; });
         sl.textContent = '';
         var o0 = el('option', null, none); o0.value = ''; sl.append(o0);
         files.forEach(function (f) { var o = el('option', null, f.name + ' (' + (mediaKind[f.kind] || f.kind) + ')'); o.value = f.name; sl.append(o); });
-        if (s[key] && !files.some(function (f) { return f.name === s[key]; })) { var m = el('option', null, s[key] + ' (missing)'); m.value = s[key]; sl.append(m); }
-        sl.value = s[key] || '';
+        if (it.file && !files.some(function (f) { return f.name === it.file; })) { var m = el('option', null, it.file + ' (missing)'); m.value = it.file; sl.append(m); }
+        sl.value = it.file || '';
       }
-      sl.onchange = function () { s[key] = sl.value; if (key === 'media') snapToFile(); changed(); drawLayers(); drawProps(); };
+      sl.onchange = function () { it.file = sl.value; if (it.type === 'media') snapToFile(it); changed(); drawLayers(); drawProps(); drawHandles(); };
       var up = el('button', null, 'Upload new file...'); up.onclick = function () { drawer(true); };
       var row = el('div', 'row wide'); row.append(sl, up);
-      var box = el('label', 'f wide'); box.append(document.createTextNode(none === 'No sound' ? 'Sound file' : 'Picture or video file'), row);
+      var box = el('label', 'f wide'); box.append(document.createTextNode(label), row);
       pickers.push({ fill: fill, sl: sl }); fill();
       return box;
     }
-    function removeButton(label, clear) {
-      var b = el('button', 'danger', label); b.onclick = function () { clear(); changed(); drawLayers(); drawProps(); };
+    function removeButton(label, it) {
+      var b = el('button', 'danger', label); b.onclick = function () { remove(it); };
       var w = el('div', 'wide'); w.append(b); return w;
     }
 
-    // ---- position and size of the media or the text ----
+    // ---- position and size of a picture or a text ----
     // The values are kept in % of the picture (the OBS page works with those); the switch only changes how they are shown.
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
     function r2(v) { return Math.round(v * 100) / 100; }
-    function mediaAspect() { // width / height of the chosen file, 0 if there is none or it is unknown
-      var f = SV.media.files().filter(function (x) { return x.name === s.media; })[0];
+    function mediaAspect(it) { // width / height of the chosen file, 0 if there is none or it is unknown
+      var f = SV.media.files().filter(function (x) { return x.name === it.file; })[0];
       return f && f.w && f.h ? f.w / f.h : 0;
     }
-    function keepsRatio() { return s.fit === 'contain' || !s.fit; }
+    function keepsRatio(it) { return it.fit === 'contain' || !it.fit; }
     // the box of the media in % of the stage: height from width and the other way round, for a picture of aspect a
     function hFromW(w, a) { return r2(clamp(w * (STAGE_W / STAGE_H) / a, 1, MEDIA_MAX)); }
     function wFromH(h, a) { return r2(clamp(h * a * (STAGE_H / STAGE_W), 1, MEDIA_MAX)); }
-    function snapToFile() { var a = mediaAspect(); if (a && keepsRatio()) s.mh = hFromW(s.mw, a); }
+    function snapToFile(it) { var a = mediaAspect(it); if (a && keepsRatio(it)) it.h = hFromW(it.w, a); }
+    function lockOf(it) { return locks[it.id] || (locks[it.id] = { h: false, v: false }); }
 
     // the symbols of the position buttons (24 x 24, drawn as lines like the align and fit buttons of picture programs)
     var ICON = {
@@ -186,9 +303,8 @@
       };
       return b;
     }
-    function placement(which) {
-      var K = which === 'media' ? { x: 'mx', y: 'my', w: 'mw', h: 'mh' } : { x: 'tx', y: 'ty', w: 'tw', h: 'th' };
-      var isMedia = which === 'media', lk = locks[which], boxes = [];
+    function placement(it) {
+      var isMedia = it.type === 'media', lk = lockOf(it), boxes = [];
       var lim = isMedia ? { pos: 600, size: MEDIA_MAX } : { pos: 50, size: TEXT_MAX };
       var g = el('section', 'pgroup'), hd = el('div', 'row');
       var seg = el('div', 'seg');
@@ -204,35 +320,35 @@
       function nbox(key, factor, size) {
         var i = el('input'); i.type = 'number'; i.step = unit === '%' ? 'any' : 1;
         i.min = size ? (unit === '%' ? 1 : Math.ceil(factor / 100)) : (unit === '%' ? -lim.pos : -Math.round(factor * lim.pos / 100));
-        function show() { i.value = unit === '%' ? String(Math.round(s[key] * 10) / 10) : String(Math.round(s[key] * factor / 100)); i.disabled = !size && (key === K.x ? lk.h : lk.v); }
+        function show() { i.value = unit === '%' ? String(Math.round(it[key] * 10) / 10) : String(Math.round(it[key] * factor / 100)); i.disabled = !size && (key === 'x' ? lk.h : lk.v); }
         i.oninput = function () {
           var n = parseFloat(i.value); if (!isFinite(n)) return;
           var v = unit === '%' ? n : n * 100 / factor;
-          if (size) v = clamp(v, 1, lim.size); else v = clamp(v, -lim.pos, which === 'media' ? lim.pos : 150);
-          s[key] = r2(v);
-          var a = isMedia ? mediaAspect() : 0;
-          if (isMedia && a && keepsRatio()) { if (key === K.w) s[K.h] = hFromW(s[K.w], a); else if (key === K.h) s[K.w] = wFromH(s[K.h], a); }
-          changed(); boxes.forEach(function (b) { if (b.input !== i) b.refresh(); });
+          if (size) v = clamp(v, 1, lim.size); else v = clamp(v, -lim.pos, isMedia ? lim.pos : 150);
+          it[key] = r2(v);
+          var a = isMedia ? mediaAspect(it) : 0;
+          if (isMedia && a && keepsRatio(it)) { if (key === 'w') it.h = hFromW(it.w, a); else if (key === 'h') it.w = wFromH(it.h, a); }
+          changed(); drawHandles(); boxes.forEach(function (b) { if (b.input !== i) b.refresh(); });
         };
         boxes.push({ input: i, refresh: show }); show();
         return i;
       }
       var grid = el('div', 'grid2');
-      grid.append(field('X', nbox(K.x, STAGE_W, false)), field('Y', nbox(K.y, STAGE_H, false)), field('Width', nbox(K.w, STAGE_W, true)), field('Height', nbox(K.h, STAGE_H, true)));
+      grid.append(field('X', nbox('x', STAGE_W, false)), field('Y', nbox('y', STAGE_H, false)), field('Width', nbox('w', STAGE_W, true)), field('Height', nbox('h', STAGE_H, true)));
       g.append(grid);
 
       function act(name, title, fn) { return ibtn(name, title, function () { fn(); changed(); refreshAll(); drawHandles(); }); }
       var tools = el('div', 'row ibs');
       tools.append(
-        act('ch', 'Centre horizontally', function () { if (!lk.h) s[K.x] = r2((100 - s[K.w]) / 2); }),
-        act('cv', 'Centre vertically', function () { if (!lk.v) s[K.y] = r2((100 - s[K.h]) / 2); }));
-      var a = isMedia ? mediaAspect() : 0;
+        act('ch', 'Centre horizontally', function () { if (!lk.h) it.x = r2((100 - it.w) / 2); }),
+        act('cv', 'Centre vertically', function () { if (!lk.v) it.y = r2((100 - it.h) / 2); }));
+      var a = isMedia ? mediaAspect(it) : 0;
       if (isMedia) {
         var fw = act('fw', 'Fit width: as wide as the screen, the proportions stay (the rest may reach out of the screen)', function () {
-          s.mw = 100; s.mh = hFromW(100, a); if (!lk.h) s.mx = 0; if (!lk.v) s.my = r2((100 - s.mh) / 2);
+          it.w = 100; it.h = hFromW(100, a); if (!lk.h) it.x = 0; if (!lk.v) it.y = r2((100 - it.h) / 2);
         });
         var fh = act('fh', 'Fit height: as tall as the screen, the proportions stay (the rest may reach out of the screen)', function () {
-          s.mh = 100; s.mw = wFromH(100, a); if (!lk.v) s.my = 0; if (!lk.h) s.mx = r2((100 - s.mw) / 2);
+          it.h = 100; it.w = wFromH(100, a); if (!lk.v) it.y = 0; if (!lk.h) it.x = r2((100 - it.w) / 2);
         });
         if (!a) { fw.disabled = fh.disabled = true; fw.title = fh.title = 'Choose a picture or video first'; }
         tools.append(fw, fh);
@@ -240,87 +356,240 @@
       g.append(tools);
       var sw = el('div', 'row ibs');
       if (isMedia) {
-        sw.append(itoggle(keepsRatio(), 'kr', 'kro', 'Keep proportions', function (on) { s.fit = on ? 'contain' : 'fill'; snapToFile(); changed(); drawProps(); }));
+        sw.append(itoggle(keepsRatio(it), 'kr', 'kro', 'Keep proportions', function (on) { it.fit = on ? 'contain' : 'fill'; snapToFile(it); changed(); drawProps(); }));
       }
       sw.append(itoggle(lk.h, 'lhc', 'lho', 'Lock horizontal movement', function (on) { lk.h = on; refreshAll(); }),
         itoggle(lk.v, 'lvc', 'lvo', 'Lock vertical movement', function (on) { lk.v = on; refreshAll(); }));
       if (!isMedia) { tools.append.apply(tools, [].slice.call(sw.childNodes)); } else { g.append(sw); }
-      if (isMedia && !keepsRatio()) {
-        var fs = sel('fit', [['fill', 'Stretch to the box'], ['cover', 'Fill the box, cut off the rest'], ['contain', 'Fit inside the box']]);
-        fs.addEventListener('change', function () { snapToFile(); drawProps(); });
+      if (isMedia && !keepsRatio(it)) {
+        var fs = sel(it, 'fit', [['fill', 'Stretch to the box'], ['cover', 'Fill the box, cut off the rest'], ['contain', 'Fit inside the box']], function () { snapToFile(it); drawProps(); });
         g.append(field('The picture inside the box', fs));
       }
       return g;
     }
 
-    // ---- the settings of the chosen layer ----
-    var bcols = el('div', 'row');
-    function drawBorderCols() {
-      bcols.textContent = '';
-      s.borderColors = (s.borderColors && s.borderColors.length ? s.borderColors : ['#ffffff']).slice(0, 4);
-      s.borderColors.forEach(function (c, i) { var ci = el('input'); ci.type = 'color'; ci.value = c; ci.oninput = function () { s.borderColors[i] = ci.value; changed(); }; bcols.append(ci); });
-      if (s.borderColors.length < 4) { var a = el('button', null, '+'); a.title = 'Add a color'; a.onclick = function () { s.borderColors.push('#ffffff'); drawBorderCols(); changed(); }; bcols.append(a); }
-      if (s.borderColors.length > 1) { var r = el('button', null, '-'); r.title = 'Remove the last color'; r.onclick = function () { s.borderColors.pop(); drawBorderCols(); changed(); }; bcols.append(r); }
+    // ---- box, shape, border, glow ----
+    function labelOf(list, v) { return (list.filter(function (x) { return x[0] === v; })[0] || ['', v])[1]; }
+    // several or moving colors need two to show anything
+    function two(o) { if (o.colors.length < 2 && /several|moving|animated/.test(o.style)) o.colors.push('#5cb3ff'); changed(); drawProps(); }
+    function boxSection(it) {
+      var b = it.box, styles = [['none', 'None'], ['one', 'One color'], ['several', 'Several colors'], ['moving', 'Moving colors']];
+      var parts = [field('Style', sel(b, 'style', styles, function () { two(b); }), true)];
+      if (b.style !== 'none') {
+        if (b.style === 'one') parts.push(field('Color', (function () { var i = el('input'); i.type = 'color'; i.value = b.colors[0]; i.oninput = function () { b.colors[0] = i.value; changed(); }; return i; })()));
+        else parts.push(colorRow(b, 'colors', 4));
+        parts.push(field('Opacity (0-100)', num(b, 'opacity', 0, 100)));
+        if (b.style === 'moving') parts.push(field('Seconds per round', num(b, 'speed', 0.5, 30, 'any')), field('Direction', sel(b, 'dir', DIRS), true));
+      }
+      parts.push(field('Rounded corners', num(b, 'radius', 0, 200)), field('Padding', num(b, 'pad', 0, 200)));
+      return fold('box', 'Box behind the text', labelOf(styles, b.style), parts);
     }
+    function borderSection(it) {
+      var b = it.border, styles = [['none', 'None'], ['one', 'One color'], ['several', 'Several colors'], ['animated', 'Animated']];
+      var parts = [field('Style', sel(b, 'style', styles, function () { two(b); }), true)];
+      if (b.style !== 'none') {
+        parts.push(field('Width', num(b, 'w', 0, 80)));
+        if (b.style === 'one') parts.push(field('Color', (function () { var i = el('input'); i.type = 'color'; i.value = b.colors[0]; i.oninput = function () { b.colors[0] = i.value; changed(); }; return i; })()));
+        else parts.push(colorRow(b, 'colors', 4));
+        if (b.style === 'animated') parts.push(field('Seconds per round', num(b, 'speed', 0.5, 30, 'any')), field('Direction', sel(b, 'dir', DIRS), true));
+      }
+      return fold('border', 'Border', labelOf(styles, b.style), parts);
+    }
+    function glowSection(it) {
+      var g = it.glow;
+      var parts = [chk(g, 'on', 'Glow', drawProps)];
+      if (g.on) {
+        parts.push(field('Width', num(g, 'w', 0, 150)), field('Strength (0-100)', num(g, 'strength', 0, 100)), colorRow(g, 'colors', 4),
+          chk(g, 'pulse', 'Pulsating'), chk(g, 'move', 'Moving colors (with more than one color)', drawProps));
+        if (g.move || g.pulse) parts.push(field('Seconds per round', num(g, 'speed', 0.5, 30, 'any')));
+        if (g.move) parts.push(field('Direction', sel(g, 'dir', DIRS), true));
+        if (it.border.style !== 'none') parts.push(field('Which lies on top', (function () {
+          var i = el('select');
+          [['', 'Border on top'], ['1', 'Glow on top']].forEach(function (x) { var o = el('option', null, x[1]); o.value = x[0]; i.append(o); });
+          i.value = it.glowFirst ? '1' : '';
+          i.onchange = function () { it.glowFirst = !!i.value; changed(); };
+          return i;
+        })(), true));
+      }
+      return fold('glow', 'Glow', g.on ? 'On' : 'Off', parts);
+    }
+    function intoSection(it) {
+      var parts = [field('How far into the picture (0 to 20 pixels)', num(it, 'into', 0, 20), true), field('Fade', sel(it, 'fade', FADES), true),
+        el('div', 'small wide', 'The border and the glow reach this far over the picture. With a fade they are solid at the edge and gone at the last pixel.')];
+      return fold('into', 'Into the media', it.into ? it.into + ' px' : 'Off', parts);
+    }
+    function shapeSection(it) {
+      var grid = el('div', 'shapes wide');
+      SVAlert.SHAPES.forEach(function (name) {
+        var b = el('button', it.shape === name ? 'on' : null);
+        b.title = SHAPE_NAMES[name]; b.setAttribute('aria-label', SHAPE_NAMES[name]); b.setAttribute('aria-pressed', it.shape === name ? 'true' : 'false');
+        b.innerHTML = '<svg viewBox="-2 -2 40 40" aria-hidden="true"><path d="' + SVAlert.shapePath(name, 36, 36, name === 'rect' ? 6 : 0) + '"/></svg>';
+        b.onclick = function () { it.shape = name; changed(); drawProps(); };
+        grid.append(b);
+      });
+      var parts = [grid];
+      if (it.shape === 'rect') parts.push(field('Rounded corners', num(it, 'round', 0, 400), true));
+      else parts.push(chk(it, 'keepShape', 'Keep shape proportions (the picture is cut to fit)'));
+      return fold('shape', 'Shape', SHAPE_NAMES[it.shape] || '', parts);
+    }
+
+    // ---- how often a gift alert plays, per number of gifts ----
+    function giftTable() {
+      var w = el('div', 'wide gifts');
+      if (!s.giftSteps || !s.giftSteps.length) s.giftSteps = copy(data.defaults[p][kind].giftSteps);
+      w.append(el('div', 'small', 'From - to gifts (to 0 = no limit): times it plays (0 = once per gift).'));
+      s.giftSteps.forEach(function (st, i) {
+        var row = el('div', 'giftrow');
+        ['from', 'to', 'plays'].forEach(function (k) { var n = num(st, k, k === 'from' ? 1 : 0, k === 'plays' ? 50 : 1000000); n.title = { from: 'From', to: 'To', plays: 'Times' }[k]; n.setAttribute('aria-label', n.title); row.append(n); });
+        var x = el('button', null, '×'); x.title = 'Remove this row'; x.onclick = function () { s.giftSteps.splice(i, 1); changed(); drawProps(); };
+        row.append(x);
+        w.append(row);
+      });
+      var add = el('button', null, 'Add row');
+      add.disabled = s.giftSteps.length >= 12;
+      add.onclick = function () { var last = s.giftSteps[s.giftSteps.length - 1], from = last ? (last.to || last.from) + 1 : 1; s.giftSteps.push({ from: from, to: 0, plays: last && last.plays ? last.plays : 0 }); changed(); drawProps(); };
+      w.append(add);
+      return w;
+    }
+
+    // ---- the settings on the right ----
     function drawProps() {
+      var scroll = right.scrollTop;
       right.textContent = '';
       pickers = [];
-      var box = el('div', 'props');
-      if (layer === 'style') {
+      var box = el('div', 'props'), it = byId(view);
+      nameInput = null;
+      if (!it) {
+        view = 'style';
         right.append(el('h2', null, 'Style'));
+        nameInput = text(s, 'name', { max: 60, ph: 'For example ' + kindLabel });
+        box.append(group('General', [field('Name', nameInput, true), chk(s, 'enabled', 'This style is on'), chk(s, 'random', 'In the randomizer')]));
         var when = [];
         if (amountLabel[kind]) {
-          when.push(field('From ' + amountLabel[kind].toLowerCase(), num('min', 0, 10000000, 'any')));
-          when.push(field('Up to (0 = no limit)', num('max', 0, 10000000, 'any')));
+          when.push(field('From ' + amountLabel[kind].toLowerCase(), numberOf(s, 'min')));
+          when.push(field('Up to (0 = no limit)', numberOf(s, 'max')));
         }
+        if (when.length) box.append(group('Plays when (' + kindLabel + ')', when));
         var dur = el('input'); dur.type = 'number'; dur.min = 1; dur.max = 60; dur.value = s.duration / 1000;
         dur.oninput = function () { var n = parseFloat(dur.value); if (isFinite(n)) { s.duration = Math.round(n * 1000); changed(); } };
-        box.append(group('General', [field('Name', text('name', { max: 60, ph: 'For example ' + kindLabel }), true), chk('enabled', 'This style is on')]));
-        if (when.length) box.append(group('Plays when (' + kindLabel + ')', when));
-        box.append(group('Timing', [field('Shown for (seconds)', dur), chk('endWithMedia', 'End when the video or sound ends')]));
-        box.append(group('Movement', [field('Coming in', sel('animIn', animIn)), field('Going out', sel('animOut', animOut)), field('In/out speed (ms)', num('animMs', 0, 3000, 50))]));
-      } else if (layer === 'media') {
-        right.append(el('h2', null, 'Media'));
-        box.append(group('File', [filePicker('media', ['image', 'anim', 'video'], 'No picture or video'), field('Volume (0-100)', num('volume', 0, 100))]));
-        box.append(placement('media'));
-        if (s.media) box.append(removeButton('Remove the media', function () { s.media = ''; }));
+        var timing = [field('Shown for (seconds)', dur), chk(s, 'endWithMedia', 'End when the videos and sounds end'), chk(s, 'loop', 'Loop the videos and sounds', drawProps)];
+        if (s.loop) timing.push(field('Times', num(s, 'loops', 1, 50)), el('div', 'small wide', 'With Loop on, the alert stays until the last round is over.'));
+        if (kind === 'gift') { timing.push(chk(s, 'perGift', 'Play as often as the number of gifted subs says', drawProps)); if (s.perGift) timing.push(giftTable()); }
+        box.append(group('Timing', timing));
+        box.append(group('Movement', [field('Coming in', sel(s, 'animIn', animIn)), field('Going out', sel(s, 'animOut', animOut)), field('In/out speed (ms)', num(s, 'animMs', 0, 3000, 50))]));
+      } else if (it.type === 'media') {
+        right.append(el('h2', null, it.name));
+        box.append(group('File', [filePicker(it, ['image', 'anim', 'video'], 'No picture or video', 'Picture or video file'), field('Volume (0-100)', num(it, 'volume', 0, 100))]));
+        box.append(placement(it), shapeSection(it), borderSection(it), glowSection(it), intoSection(it));
+        box.append(removeButton('Remove the media', it));
         box.append(el('div', 'small', 'Files come from the media manager only. Drag the blue box on the picture to move it, the corner to resize.'));
-      } else if (layer === 'text') {
-        right.append(el('h2', null, 'Text'));
-        box.append(group('Content', [field('Text  ({name} {amount} {message})', text('text', { max: 200 }), true), field('Font (on the OBS PC)', text('font', { list: fontList.id, max: 60 }), true), field('Size', num('size', 8, 400)),
-          field('Weight', sel('weight', [['400', 'Normal'], ['500', 'Medium'], ['600', 'Semi-bold'], ['700', 'Bold'], ['800', 'Extra bold'], ['900', 'Black']])), chk('italic', 'Italic'), field('Align', sel('align', ['center', 'left', 'right']))]));
-        box.append(group('Colors', [field('Color', col('color')), field('Color of {name}', col('hl')), field('Outline width', num('outline', 0, 30)), field('Outline color', col('outlineColor')), chk('shadow', 'Shadow')]));
-        box.append(group('Box behind the text', [field('Color', col('boxColor')), field('Opacity (0-100)', num('boxOpacity', 0, 100)), field('Rounded corners', num('boxRadius', 0, 200)), field('Padding', num('boxPad', 0, 200))]));
-        drawBorderCols();
-        box.append(group('Border', [field('Style', sel('borderStyle', [['none', 'None'], ['solid', 'One color'], ['multi', 'Several colors'], ['animated', 'Moving colors']])), field('Width', num('borderW', 0, 40)), field('Colors (up to 4)', bcols), field('Speed', num('borderSpeed', 0.5, 30, 'any'))]));
-        box.append(placement('text'));
-        if (s.text) box.append(removeButton('Remove the text', function () { s.text = ''; }));
+      } else if (it.type === 'text') {
+        right.append(el('h2', null, it.name));
+        var ta = el('textarea'); ta.rows = 3; ta.maxLength = 400; ta.value = it.text || '';
+        ta.oninput = function () { it.text = ta.value; changed(); };
+        box.append(group('Content', [field('Text  ({name} {amount} {message}). Enter starts a new line.', ta, true), field('Font (on the OBS PC)', text(it, 'font', { list: fontList.id, max: 60 }), true), field('Size', num(it, 'size', 8, 400)),
+          field('Weight', numberSel(it, 'weight', [['400', 'Normal'], ['500', 'Medium'], ['600', 'Semi-bold'], ['700', 'Bold'], ['800', 'Extra bold'], ['900', 'Black']])), chk(it, 'italic', 'Italic'), field('Align', sel(it, 'align', ['center', 'left', 'right']))]));
+        box.append(group('Colors', [field('Color', col(it, 'color')), field('Color of {name}', col(it, 'hl')), field('Outline width', num(it, 'outline', 0, 30)), field('Outline color', col(it, 'outlineColor')), chk(it, 'shadow', 'Shadow')]));
+        box.append(boxSection(it), borderSection(it), glowSection(it), placement(it));
+        box.append(removeButton('Remove the text', it));
         box.append(el('div', 'small', 'Drag the orange box on the picture to move the text, the corner to resize.'));
       } else {
-        right.append(el('h2', null, 'Sound'));
-        box.append(group('File', [filePicker('sound', ['audio'], 'No sound'), field('Volume (0-100)', num('volume', 0, 100))]));
-        if (s.sound) box.append(removeButton('Remove the sound', function () { s.sound = ''; }));
+        right.append(el('h2', null, it.name));
+        box.append(group('File', [filePicker(it, ['audio'], 'No sound', 'Sound file'), field('Volume (0-100)', num(it, 'volume', 0, 100))]));
+        box.append(removeButton('Remove the sound', it));
         box.append(el('div', 'small', 'The sound is played once when the alert appears. Nothing plays while you edit: use Test alert.'));
       }
       right.append(box);
+      right.scrollTop = scroll;
+      names();
+    }
+    function numberOf(o, key) { return num(o, key, 0, 10000000, 'any'); }
+    function numberSel(o, key, opts) {
+      var i = el('select');
+      opts.forEach(function (x) { var op = el('option', null, x[1]); op.value = x[0]; i.append(op); });
+      i.value = String(o[key]);
+      i.onchange = function () { o[key] = parseInt(i.value, 10); changed(); };
+      return i;
     }
 
-    // ---- layers ----
+    // ---- the buttons under the picture and the Layers list ----
     function drawLayers() {
       layersBox.textContent = '';
       var mf = SV.media.files();
       function kindOf(n) { var f = mf.filter(function (x) { return x.name === n; })[0]; return f ? mediaKind[f.kind] || f.kind : 'File'; }
-      [['style', 'Style', 'Settings'], ['media', 'Media', s.media ? kindOf(s.media) : 'Not added'], ['text', 'Text', s.text ? 'Text' : 'Not added'], ['sound', 'Sound', s.sound ? 'Sound' : 'Not added']].forEach(function (l) {
-        var b = el('button', 'layer' + (layer === l[0] ? ' on' : ''));
-        b.append(el('span', null, l[1]), el('span', 'sub', ' (' + l[2] + ')'));
-        b.onclick = function () { pick(l[0]); };
+      ['style', 'media', 'text', 'sound'].forEach(function (type) {
+        var it = type === 'style' ? null : chosen(type);
+        var label = type === 'style' ? 'Style' : TYPES[type];
+        var sub = type === 'style' ? 'Settings' : !it ? 'Not added' : it.name + (type === 'media' && it.file ? ', ' + kindOf(it.file) : '');
+        var b = el('button', 'layer' + ((type === 'style' ? view === 'style' : it && view === it.id) ? ' on' : ''));
+        b.append(el('span', null, label), el('span', 'sub', ' (' + sub + ')'));
+        b.onclick = function () {
+          if (type === 'style') show('style');
+          else if (chosen(type)) show(chosen(type).id);
+          else add(type);
+        };
         layersBox.append(b);
       });
+      drawList();
     }
-    function pick(l) { layer = l; drawLayers(); drawProps(); drawHandles(); }
-    addMedia.onclick = function () { pick('media'); if (pickers[0]) pickers[0].sl.focus(); };
-    addText.onclick = function () { if (!s.text) { s.text = data.defaults[p][kind].text || '{name}'; changed(); } pick('text'); };
-    addSound.onclick = function () { pick('sound'); if (pickers[0]) pickers[0].sl.focus(); };
+    function drawList() {
+      layersButton.classList.toggle('on', listOpen);
+      layersButton.setAttribute('aria-expanded', listOpen ? 'true' : 'false');
+      layerList.hidden = !listOpen;
+      if (!listOpen || renaming) return;
+      layerList.textContent = '';
+      if (!s.items.length) { layerList.append(el('div', 'small', 'Nothing is added yet.')); return; }
+      layerList.append(el('div', 'small', 'The top one is in front. Drag a row or use the arrows. Double-click opens its settings.'));
+      s.items.forEach(function (it, n) {
+        var row = el('div', 'lrow' + (marked === it.id ? ' on' : '') + (it.hidden ? ' off' : ''));
+        row.draggable = true;
+        var grip = el('span', 'grip', '☰'), name = el('b', 'lname', it.name), type = el('span', 'small', TYPES[it.type]);
+        var rn = el('button', null, 'Rename');
+        rn.onclick = function (e) { e.stopPropagation(); rename(it, row, name); };
+        var up = el('button', null, '▲'), down = el('button', null, '▼');
+        up.title = 'Bring forward'; down.title = 'Send back'; up.disabled = n === 0; down.disabled = n === s.items.length - 1;
+        up.setAttribute('aria-label', up.title); down.setAttribute('aria-label', down.title);
+        up.onclick = function (e) { e.stopPropagation(); move(n, n - 1); };
+        down.onclick = function (e) { e.stopPropagation(); move(n, n + 1); };
+        var eye = el('button', 'eye');
+        eye.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>' + (it.hidden ? '<path d="M3 3l18 18"/>' : '') + '</svg>';
+        eye.title = it.hidden ? 'Switched off: click to show' : 'Shown: click to switch off';
+        eye.setAttribute('aria-label', eye.title); eye.setAttribute('aria-pressed', it.hidden ? 'false' : 'true');
+        eye.onclick = function (e) { e.stopPropagation(); it.hidden = !it.hidden; changed(); drawLayers(); drawHandles(); };
+        var dup = el('button', null, 'Duplicate');
+        dup.disabled = s.items.length >= MAX_ITEMS;
+        dup.onclick = function (e) { e.stopPropagation(); duplicate(it); };
+        row.append(grip, eye, name, rn, dup, type, up, down);
+        row.onclick = function () { if (marked !== it.id || current[it.type] !== it.id) mark(it); };
+        row.ondblclick = function () { show(it.id); };
+        row.ondragstart = function (e) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(n)); };
+        row.ondragover = function (e) { e.preventDefault(); row.classList.add('over'); };
+        row.ondragleave = function () { row.classList.remove('over'); };
+        row.ondrop = function (e) { e.preventDefault(); var from = parseInt(e.dataTransfer.getData('text/plain'), 10); if (from >= 0) move(from, n); };
+        layerList.append(row);
+      });
+    }
+    function rename(it, row, name) {
+      renaming = it.id;
+      row.draggable = false;
+      var i = el('input'); i.type = 'text'; i.maxLength = 40; i.value = it.name; i.className = 'lname';
+      var over = false;
+      function end(keep) {
+        if (over) return;
+        over = true; renaming = null;
+        var v = i.value.trim();
+        if (keep && v && v !== it.name) { it.name = v; changed(); }
+        drawLayers(); if (view === it.id) drawProps();
+      }
+      i.onclick = i.ondblclick = function (e) { e.stopPropagation(); };
+      i.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); end(true); } else if (e.key === 'Escape') end(false); };
+      i.onblur = function () { end(true); };
+      name.replaceWith(i); i.focus(); i.select();
+    }
+    layersButton.onclick = function () { listOpen = !listOpen; drawList(); };
+    addMedia.onclick = function () { add('media'); };
+    addText.onclick = function () { add('text'); };
+    addSound.onclick = function () { add('sound'); };
 
     // ---- the stage: one still picture, nothing plays here ----
     function stageDraw() {
@@ -331,29 +600,32 @@
       });
       drawHandles();
     }
-    function hbox(cls, which, kx, ky, kw, kh) {
-      var b = el('div', 'hbox ' + cls + (layer === which ? ' sel' : '')), grip = el('i');
+    function hbox(it) {
+      var sel = marked === it.id || view === it.id;
+      var b = el('div', 'hbox ' + (it.type === 'media' ? 'm' : 't') + (sel ? ' sel' : '')), grip = el('i');
+      b.title = it.name;
       b.append(grip); handles.append(b);
-      function place() { b.style.left = s[kx] + '%'; b.style.top = s[ky] + '%'; b.style.width = s[kw] + '%'; b.style.height = s[kh] + '%'; }
+      function place() { b.style.left = it.x + '%'; b.style.top = it.y + '%'; b.style.width = it.w + '%'; b.style.height = it.h + '%'; }
       place();
-      var lk = locks[which];
+      var lk = lockOf(it);
       function drag(ev, resize) {
         ev.preventDefault(); ev.stopPropagation();
-        var r = stage.getBoundingClientRect(), x0 = ev.clientX, y0 = ev.clientY, sx = s[kx], sy = s[ky], sw = s[kw], sh = s[kh];
+        var r = stage.getBoundingClientRect(), x0 = ev.clientX, y0 = ev.clientY, sx = it.x, sy = it.y, sw = it.w, sh = it.h, moved = false;
         function mv(e) {
           var dx = (e.clientX - x0) / r.width * 100, dy = (e.clientY - y0) / r.height * 100;
+          moved = moved || Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1;
           if (resize) {
-            var top = which === 'media' ? MEDIA_MAX : TEXT_MAX;
-            s[kw] = Math.max(2, Math.min(top, Math.round((sw + dx) * 10) / 10)); s[kh] = Math.max(2, Math.min(top, Math.round((sh + dy) * 10) / 10));
-            var a = which === 'media' ? mediaAspect() : 0;
-            if (a && keepsRatio()) s[kh] = hFromW(s[kw], a); // the proportions of the picture stay
+            var top = it.type === 'media' ? MEDIA_MAX : TEXT_MAX;
+            it.w = Math.max(2, Math.min(top, Math.round((sw + dx) * 10) / 10)); it.h = Math.max(2, Math.min(top, Math.round((sh + dy) * 10) / 10));
+            var a = it.type === 'media' ? mediaAspect(it) : 0;
+            if (a && keepsRatio(it)) it.h = hFromW(it.w, a); // the proportions of the picture stay
           } else {
-            if (!lk.h) s[kx] = Math.round((sx + dx) * 10) / 10;
-            if (!lk.v) s[ky] = Math.round((sy + dy) * 10) / 10;
+            if (!lk.h) it.x = Math.round((sx + dx) * 10) / 10;
+            if (!lk.v) it.y = Math.round((sy + dy) * 10) / 10;
           }
           place();
         }
-        function up() { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); changed(); if (layer !== which) pick(which); else drawProps(); }
+        function up() { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); if (moved) changed(); show(it.id); }
         window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
       }
       b.addEventListener('pointerdown', function (e) { drag(e, false); });
@@ -361,8 +633,11 @@
     }
     function drawHandles() {
       handles.textContent = '';
-      if (s.media) hbox('m', 'media', 'mx', 'my', 'mw', 'mh');
-      if (s.text) hbox('t', 'text', 'tx', 'ty', 'tw', 'th');
+      // back to front, so the box of the front item is on top
+      for (var i = s.items.length - 1; i >= 0; i--) {
+        var it = s.items[i];
+        if (!it.hidden && (it.type === 'text' && it.text || it.type === 'media' && it.file)) hbox(it);
+      }
     }
 
     // ---- the slide-in upload panel: the media manager's upload area moves in here ----
@@ -386,7 +661,8 @@
     }, 2000);
 
     SV.media.reload();
-    drawLayers(); drawProps();
+    names(); drawLayers(); drawProps();
+    if (!s.name.trim()) setTimeout(focusName, 50);
     setTimeout(function () { pickers.forEach(function (k) { k.fill(); }); drawLayers(); stageDraw(); }, 400);
   }
 })();

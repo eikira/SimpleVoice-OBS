@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Timing records for the extension's "Debug timing" (test build). Each message the extension sends can
+// Timing records for the extension's "Debug timing". Each message the extension sends can
 // carry a "dbg" object: a number and a list of times (milliseconds since 1970, one per step). The relay
 // adds its own times, the OBS page adds its times and posts the whole record back here, and the extension
 // fetches the records to put them next to its own. Nothing is written to disk; nothing is kept for
