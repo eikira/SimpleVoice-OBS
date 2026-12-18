@@ -3,6 +3,19 @@
 Version numbers: the first production release is 1.0.0. Updates go up by 0.0.1 (1.0.1, 1.0.2, ... 1.0.9), then 1.1.0.
 Each entry says what changed and what is **not verified**.
 
+## 1.3.0
+Alerts rebuilt, plus what the extension 0.5.0 needs for its credits roll and emoji overlay. Use it with extension 0.5.0.
+
+- **New alert editor:** any number of pictures or videos, texts and sounds per style, arranged in a **Layers** list with names of your own; an eye switches an item off, **Duplicate** copies it; text with several lines; 20 shapes for pictures and videos; a **border** and a **glow** for texts and media, with moving colors and six directions, which can reach into the picture with a fade; box styles behind a text; a loud warning while a style has no name.
+- **New:** a **randomizer** for alert styles; **loop** the videos and sounds a number of times; gift alerts can play as often as the number of gifted subs says, with rows you can change.
+- **New:** Rumble rant and gift alerts show the name seen in the chat.
+- **New:** the donation voice of the extension and the alert of the same donation take turns, after or before, never at once. Without an alert within 20 seconds the voice speaks on its own.
+- **New: credits roll** and **emoji overlay** for the extension, each on an OBS address of its own. The credits list empties some hours after the last chat message; followers, subscribers, gifts and tips come from the platforms you connected.
+- **Changed:** an alert waits until its files are ready, then starts everything together. Saved styles are converted to items; a border no longer tints the box behind the text. One look for the control panel and the network page.
+- **Fixed:** with several OBS sources on one relay, pictures, videos and sounds could stop loading. The pages no longer keep a connection open (a browser allows six to one address); they ask the relay ten times a second.
+
+**Not verified:** a real rant or gift, a live stream on two PCs, the drag and drop of the Layers list with a real mouse, a full Setup install to the end.
+
 ## 1.2.5
 Works with the VoiceStudio+SimpleVoice OBS Connector extension 0.4.5 (relay protocol 6, was 5). Numbered 1.2.5 (1.2.2 rounded up). Setup and the engine are unchanged.
 

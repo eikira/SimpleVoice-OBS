@@ -25,7 +25,7 @@ SimpleVoice OBS has three parts that ship together in one installer.
 | File | Purpose |
 |---|---|
 | `main.go` | Command line flags, settings file, start-up. `version` constant. |
-| `server.go` | The extension and OBS protocol: `/overlay.html`, `/overlay.js`, `/events` (SSE), `/send`, `/status`, `/info`, `/open-folder`, `/shutdown`. `protocolVersion = 6` (4: signed calls; 5: role check and address calls; 6: chat overlay). |
+| `server.go` | The extension and OBS protocol: `/overlay.html`, `/overlay.js`, `/events` (server-sent events; no page uses it any more), `/send`, `/status`, `/info`, `/open-folder`, `/shutdown`. `protocolVersion = 6` (4: signed calls; 5: role check and address calls; 6: chat overlay). |
 | `soundbites.go`, `soundbites_http.go` | Soundbites: clip library (`soundbites/` in the data folder), splitting a message at `:name:`, joining speech and clips into one WAV, panel API `/api/soundbites*`, public list `/v1/soundbites`, the pairing secret (`pairing-secret.txt`) and pairing code (`SVOBS1-...`). Extension calls (`/v1/soundbites/add`, `play`, `rename`, `delete`, `pair`) are signed with the secret (`Authorization: SV4 ...`, see `sign.go`). |
 | `speech.go` | VoiceStudio-compatible API (`/v1/audio/speech`, `/v1/audio/voices` (`{id, name, min_speed}`), `/v1/models`) and the panel API (`/api/...`). |
 | `voices_remote.go` | The extension adds a voice: `GET /v1/voices/upload` (is uploading possible), `POST draft` (the recording; the only voice call with a large body limit), `GET draft/state`, `POST save`, `POST discard` (pairing secret needed; one recording at a time). |
@@ -36,7 +36,7 @@ SimpleVoice OBS has three parts that ship together in one installer.
 | `tray_windows.go`, `tray_other.go` | Tray icon, menu, autostart, log, data folder (`%LOCALAPPDATA%\SimpleVoiceOBS`). |
 | `panel.html` and `panel_nav.js`, `panel_media.js`, `panel_platform.js`, `panel_alerts.js`, `panel_backup.js` | The control panel: one page with a left menu (SimpleVoice, Media manager, Platforms and alerts; there is no "More" entry). The scripts are embedded (`panelScripts`) and served as `/panel/<name>.js`. No libraries. |
 | `media.go`, `media_run.go`, `media_webp.go` | Media manager: what a file is (`ffmpeg -i`), the rules, the queue (one ffmpeg at a time), progress, cancel, folder, `/api/media/*`; the animated-WebP header reader. |
-| `alerts.go`, `alerts_http.go`, `alerts.html`, `alert.js` | Alerts: styles, OBS addresses (IDs), limits; `/api/alerts*`, signed `/v1/alerts/*`, `/overlay.html?id=` (global), `/alerts?id=` (per platform), `/alerts/media/<name>?id=`. |
+| `alerts.go`, `alerts_items.go` (the items of a style; old styles are converted by `migrateStyle`), `alerts_chat.go` (names seen in the chat, `/v1/alerts/chatname`), `alerts_http.go`, `alerts.html`, `alert.js` (draws items; border, glow and box fill on canvases; shapes as path data) | Alerts: styles, OBS addresses (IDs), limits; `/api/alerts*`, signed `/v1/alerts/*`, `/overlay.html?id=` (global), `/alerts?id=` (per platform), `/alerts/media/<name>?id=`. |
 | `platforms.go`, `platforms_oauth.go`, `platform_twitch.go`, `platform_youtube.go`, `platform_kick.go`, `platforms_http.go`, `ws.go` | Platform connections (the relay connects out): keys in `platform-keys.json`, device logins, loops, Kick's webhook, a small WebSocket client; `/api/platform*`. |
 | `backup.go`, `backup_http.go`, `internal/aeszip/` | Backup and restore (zip, AES-256 for passwords); the vendored zip library. |
 | `sign.go` | Signed calls (SV4), shared verbatim with the standalone relay. |
@@ -69,6 +69,12 @@ The control panel and all `/api/` calls above answer this computer only (`isLoca
 ### Settings (`settings.txt`, next to the exe)
 `PORT` (8787), `HOST` (127.0.0.1; a LAN address chosen on the `/network` page, `--set-host` or the tray menu; falls back to 127.0.0.1 if the PC no longer has it), `VOICES`, `ENGINEDIR`, `FFMPEG`, `ENGINE` (auto/gpu/cpu), `STEPS` (16/32/48, default 32),
 `LANGUAGE` (`auto` or a code), `NUMBERS` (`on`/`off`). Writes are serialized (`writeSetting`, one mutex).
+
+**Emoji overlay:** `emoji.go` (identical in both relays), `emojipage/` (`rules.js` is `lib/emoji.js`); signed `POST /v1/emoji/add|look|do`, public `/emoji/*` and `/lib/emoji.js`; the relay keeps only the looks (`emoji-looks.json`) and passes items on as SSE `emoji`; the page applies who/lists/limits/groups/masks and moves them.
+
+**How the pages hear from the relay:** `poll.go` (identical in both relays) and `lib/link.js`. `GET /poll?id=&k=` hands a page everything sent to its ID since its last call; the pages ask ten times a second and hang up. No page may keep a connection open: a browser (also OBS) allows six to one address for all sources together, and then videos and sounds stop loading. A page that did not ask for 15 seconds is forgotten.
+
+**Credits roll:** `credits.go` (identical in both relays), `creditspage/`; signed `POST /v1/credits/add|look|reset|roll`, public `/credits/*` (data only for an ID that has a look); list in `credits.json`, emptied some hours (default 6) after the last chat message. Platform events are added through `alerts.peekName`.
 
 **Chat overlay (protocol 6):** `chat.go`, `chat_glue.go`, `chatpage/`. `GET /chat/chat.html?id=` (and `chat.css`, `chat.js`, `chatmaker.js`): the chat overlay page. `GET /chat/control.html?id=&k=` and `POST /chat/control` (this computer or the relay's own network, with the control key): pin, unpin, delete. `POST /v1/chat/style` (signed): the look of the chat, up to 32 KB. Chat lines arrive through `/send` as `chatline` (protocol 6).
 
@@ -144,3 +150,6 @@ and the voices chosen last time. Rules:
 
 `./test.sh` runs: `gofmt`, `go vet` (Linux and Windows), `go test -race` for relay and setup, and the Node protocol tests. The real models never run in tests.
 Mutation checks are part of the working method: after adding a safeguard, break it on purpose and confirm a test fails.
+
+## Donation voice and alerts take turns
+The extension adds `turn` (kind, name, amount, order) to the donation voice line. The relay keeps it only when an alert can follow: platform connected and unlocked, an enabled style for that event, and the line going to an address that gets alerts. The overlay page generates the voice at once, holds it, and speaks it 250 ms before the matching alert or 250 ms after the alert has left the picture (the alert itself stays 0.3 s after its video). An alert is matched by platform and event, then by name, else by amount. No alert within 20 s: the line is spoken alone. Chat lines and commands are not held back and can still sound over an alert.

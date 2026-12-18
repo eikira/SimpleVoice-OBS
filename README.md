@@ -17,7 +17,7 @@ does, so nothing else has to change.
 - **Control panel** with a voice list, adding and renaming voices, automatic transcription of a new recording, a Test section
   (Generate, Play/Stop, Save as MP3, WAV, FLAC or AAC), voice quality, language and "write numbers as words".
 - **Works with the extension you already use.** The relay answers the same requests as VoiceStudio:
-  `/overlay.html`, `/events`, `/send`, `/status`, `/info`, `/open-folder`, `/shutdown` and
+  `/overlay.html`, `/events`, `/poll`, `/send`, `/status`, `/info`, `/open-folder`, `/shutdown` and
   `/v1/audio/speech`, `/v1/audio/voices`, `/v1/models`. This relay serves SimpleVoice OBS only; the standalone VoiceStudio relay serves VoiceStudio only. Both use port 8787, so run only one at a time (each says so when the other holds the port).
 - **Left menu.** *SimpleVoice* (Settings, Voices & Soundbites, Backup & restore), *Media manager*, then *Platforms and alerts* (Rumble, YouTube, Twitch, Kick) (each with a status dot). Dark by default, with a small light/dark switch; the version is shown under the name. Settings holds only the pairing and the engine, as two tabs; Voices & Soundbites has its parts as tabs. Each platform page opens on its first tab, *Connection* (the API and the OBS address); the second tab, *Alerts*, has the alert rows (name and rule, style, an on/off switch, *Edit style*, *Test*) and *New event style*; the style editor is a page of its own.
 - **Media manager.** Your pictures, clips and sounds for alerts, kept in one folder, each with a small player on the left and its details on the right. Every file is checked, then converted once into a size OBS plays smoothly (see below).
@@ -43,7 +43,7 @@ Every other card (GTX series, AMD, other Intel graphics) is refused with a short
 1. Download the zip for your system from the releases page and unzip it: `SimpleVoice-OBS-Setup-<version>-Windows.zip`, `-Linux.zip` or `-macOS.zip`.
 2. Start the Setup (Windows: double-click `SimpleVoice-OBS-Setup.exe`; Linux and macOS: make the file executable with `chmod +x` and run it), tick what you want (**Soundbites only (smallest)** unticks every voice engine: only sound clips for emotes will play, no speech), accept the licence note if the voice model is ticked, click **Install**. The size shown updates with what you tick.
 3. When it finishes, the control panel opens. Add a voice and press **Generate** in the Test section.
-4. In the **VoiceStudio+SimpleVoice OBS Connector** extension (0.4.5 recommended, needed for the chat overlay; 0.4.0 or newer for speech; 0.3.5 still speaks but shows no OBS addresses) open Settings, paste the **pairing code** (or the secret) from the control panel (section Pairing) into "Pairing with Speechrelay" and click **Connect**. It loads the voices and soundbites. Keep your OBS Browser Source URL as it is.
+4. In the **VoiceStudio+SimpleVoice OBS Connector** extension (0.5.0 recommended, needed for the credits roll and emoji overlay; 0.4.5 for the chat overlay; 0.4.0 or newer for speech; 0.3.5 still speaks but shows no OBS addresses) open Settings, paste the **pairing code** (or the secret) from the control panel (section Pairing) into "Pairing with Speechrelay" and click **Connect**. It loads the voices and soundbites. Keep your OBS Browser Source URL as it is.
 
 Setup needs no administrator rights and does not send anything anywhere. Where it installs:
 
@@ -94,7 +94,19 @@ Each platform has its own page under *Platforms and alerts*: API connection, OBS
 
 A small mark next to each platform name shows red *no API* or a green link. *Alerts from this platform in OBS* is a master switch per platform (off by default); switching it on without a connection first warns and links to the connection. For the extension the relay can also check a chat name (signed call, the extension never receives a key): on Rumble and Twitch whether it is a subscriber or the channel's own account, on YouTube and Kick only whether it is the channel's own account (neither offers a public list of members or subscribers). Twitch needs the extra scope `channel:read:subscriptions`; connect again if it was missing.
 
-**Alert styles.** Per platform and event you can make several styles with a minimum amount (for example bits from 1000). A style has media (a clip, GIF, WebP, PNG, MP4, WebM or a picture) placed on a 16:9 stage, text with placeholders, a font (by name; it must be installed on the computer that shows the OBS page), size, colors, a background box, outline, a multicolor border, an animation in and out, a duration, a sound and a queue. The editor offers only files from the media manager; if one is missing, an upload panel slides in inside the editor and your draft is kept. The controls on the right are a narrower column with their own scroll bar. Media and text boxes are placed in **%** of the stage or in **px** (the stage is 1920x1080; a switch changes the unit). Small symbol buttons (with a hover text) centre a box horizontally or vertically (media and text). *Fit width* and *Fit height* make the media as wide or as high as the stage **without stretching it**; if the other side then reaches beyond the picture it is cropped, which is up to you. The chain button *Keep proportions* is on by default; switch it off to stretch freely. Two padlock buttons (horizontal, vertical) stop a box from moving on that axis while you drag it; they are not saved. Under the picture one row of four buttons, *Style*, *Media*, *Text* and *Sound* (each with what it holds in brackets), chooses what the controls show. *Save style* saves and stays; *Back* returns to the alerts. A style is also saved by itself as soon as it has a name.
+**Alert styles.** Per platform and event you can make several styles with a lowest and highest amount (for example bits from 1000). A style holds **any number of pictures or videos, texts and sounds** (24 items), placed on a 16:9 stage, with an animation in and out and a duration. The alert starts when all its files are ready, then everything starts together. An unnamed style is **not saved** (the editor says so loudly); a named one is saved by itself, and *Save style* saves and stays.
+
+- **Layers.** *Add media*, *Add text* and *Add sound* put a new item in front. The **Layers** button lists them, the top one in front: drag or use the arrows, double-click for its settings, *Rename* gives it a name of your own (default *Media 001*, *Text 001*, *Sound 001*, ...). The buttons *Style*, *Media*, *Text* and *Sound* under the list mean the item you chose there.
+- **Eye and Duplicate.** The eye in the Layers list switches an item off without removing it. *Duplicate* copies it with all its settings, just in front and a little aside.
+- **Loop.** *Loop the videos and sounds* plays them a number of times (2 to begin with); the alert stays until the last round is over. On gift alerts, *Play as often as the number of gifted subs says* takes the number from a table you can change (to begin with: 1-5 gifts once per gift, 6-10: 6, 11-20: 7, 21-50: 8, 51 and more: 10); text and picture stay up while it repeats.
+- **Text.** {name}, {amount}, {message}; **Enter** starts a new line. Font (installed on the OBS PC), size, weight, colors, outline, shadow, and a **box behind the text** (none, one color, several, moving), with opacity, rounded corners and padding.
+- **Border and glow** (texts and pictures/videos). The **border** colors only its own width: one color, several, or animated. The **glow** has its own colors, width, strength, *Pulsating* and *Moving colors*. Moving things have a speed and a direction (clockwise, counterclockwise, left, right, up, down). Both start at the edge and overlap; you choose which lies on top.
+- **Pictures and videos.** 20 shapes (rounded rectangle, circle, hexagon, star, heart, speech bubble, ...), *Keep shape proportions*; border and glow follow the shape. **Into the media** lets border and glow reach up to 20 pixels over the picture, with a fade (smooth, linear, ease in, ease out) or solid 50 %.
+- **Position and size** in **%** of the stage or **px** (1920x1080), symbol buttons to centre and to fit width or height, *Keep proportions*, and padlocks against moving on one axis (for this editing session).
+- **Randomizer.** A switch next to *Alert: On* on the platform page: of the styles in it that fit an event (the amount ranges apply first), one is picked by chance, not the same one twice in a row.
+- **Names from the chat (Rumble).** A rant or a gift can be posted under a channel name. The extension tells the relay the name the chat shows; when the Live Stream API then reports it, the alert shows that name (matched by amount and message, gifts by their number). The API stays what triggers the alert.
+
+Styles made with 1.2.5 or older open with their picture, text and sound as three items. Their border no longer tints the box behind the text.
 
 **OBS addresses.** Add a Browser Source with the **global** address (all platforms) or one **platform** address. The addresses hold only an ID. The extension shows them too (after pairing) and *New ID* there asks the relay for a new one; you must paste the new address into your OBS sources again.
 
@@ -105,6 +117,14 @@ A small mark next to each platform name shows red *no API* or a green link. *Ale
 ## Chat on stream
 
 The extension's page **2. Chatmaker** draws the live chat of Twitch, YouTube, Rumble and Kick as an OBS Browser Source: presets, layouts, avatars, badges, donations, and in every line a left, center and right section. The relay shows the page (`/chat/chat.html?id=...`); copy a **Chat** address from section 1 of the extension. Needs extension 0.4.5 or newer (relay protocol 6). Messages are pinned, unpinned and deleted on the **Chat controls** page (`/chat/control.html?id=...&k=...`, from this PC or your own network; copy the address from the extension): add it in OBS under *Docks -> Custom Browser Docks*. Not tried against any live chat or in OBS's own browser.
+
+## Emoji overlay
+
+The extension's *Emojis* tab (4. Soundbites + Emojis) shows the chat's emojis on your stream. SimpleVoice OBS serves the OBS page `/emoji/emoji.html?id=...` (address shown by the extension), passes the emojis on, keeps the look, and adds follows from the platforms connected in this panel.
+
+## Credits roll
+
+The extension's *Credits* tab (2. Chatmaker + Credits) rolls the names of everyone who took part. SimpleVoice OBS keeps the list, serves the OBS page `/credits/credits.html?id=...` (the address is shown by the extension) and adds followers, subscribers, gifts and tips from the platforms connected in this panel. The list empties 6 hours after the last chat message unless the extension says otherwise.
 
 ## Engine: None
 
@@ -154,7 +174,7 @@ To remove everything, open the Setup again and use **Uninstall**, or use Windows
 |---|---|
 | **SimpleVoice OBS** | this whole product |
 | **SimpleVoice OBS Relay** | the background program (`SimpleVoiceOBSRelay.exe`) |
-| **VoiceStudio+SimpleVoice OBS Connector** | the Chrome/Firefox extension, version 0.4.5 recommended |
+| **VoiceStudio+SimpleVoice OBS Connector** | the Chrome/Firefox extension, version 0.5.0 recommended |
 | **VoiceStudio OBS Connector Relay** | the separate standalone relay for VoiceStudio. SimpleVoice OBS is a replacement for it that also brings its own voices. |
 | **OmniVoice**, **Kokoro** | the voice models used by the graphics card and processor engine |
 
