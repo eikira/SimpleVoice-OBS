@@ -9,7 +9,7 @@ package main
 //	                              /alerts?id=PLATFORM-ID    (the alerts of one platform)
 //	                              /alerts/media/NAME?id=ID  (a file of the media library, only with a known ID)
 //	panel (this computer only):   /api/alerts/...
-//	extension (signed):           /v1/alerts/urls, /v1/alerts/newid, /v1/alerts/test, /v1/alerts/chatname
+//	extension (signed):           /v1/alerts/urls, /v1/alerts/newid, /v1/alerts/test, /v1/alerts/chatname, /v1/alerts/event
 
 import (
 	_ "embed"
@@ -290,6 +290,15 @@ func (r *relay) alertsV1(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": a.noteChat(b.Kind, b.Name, b.Text, b.Amount)})
+	case "/v1/alerts/event":
+		// An event only the browser extension can see: a raid on Rumble, shown in its chat.
+		var b struct{ Platform, Kind, Name, ID string }
+		if !body(&b) || b.Platform != "rumble" || b.Kind != "raid" || b.Name == "" {
+			speechError(w, 400, "Bad request.")
+			return
+		}
+		n, why := a.raid(b.Name, b.ID)
+		writeJSONNoCORS(w, 200, map[string]interface{}{"ok": true, "listeners": n, "result": why})
 	case "/v1/alerts/test":
 		var b struct{ Platform, Kind string }
 		if !body(&b) {

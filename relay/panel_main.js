@@ -3,6 +3,9 @@ if(!/mac/i.test(navigator.platform||navigator.userAgent)){var mo=document.queryS
 if(/linux/i.test(navigator.platform||navigator.userAgent)&&!/android/i.test(navigator.userAgent)){var fl=document.getElementById('fwlinux');if(fl)fl.style.display='';}
 const $=id=>document.getElementById(id),H={'X-Relay-Panel':'1'},J=o=>JSON.stringify(o);
 let S=null;
+// The clipboard of the browser only works on 127.0.0.1; over a network address the old way is used.
+const toClipboard=async text=>{try{await navigator.clipboard.writeText(text);return true}catch{const a=document.createElement('textarea');a.value=text;a.style.position='fixed';a.style.opacity='0';document.body.append(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch{}a.remove();return ok}};
+const copyText=async(id,btn,label='Copy')=>{if(await toClipboard($(id).textContent))btn.textContent='Copied';else{const r=document.createRange();r.selectNodeContents($(id));getSelection().removeAllRanges();getSelection().addRange(r);btn.textContent='Press Ctrl+C'}setTimeout(()=>btn.textContent=label,1500)};
  {const sbl=async()=>{let j;try{j=await (await fetch('/api/soundbites',{cache:'no-store'})).json()}catch{return}
   const box=$('sblist');box.textContent='';
   if(!j.soundbites||!j.soundbites.length){box.textContent='No soundbites yet.';box.className='small';return}
@@ -26,7 +29,6 @@ let S=null;
     if(!r.ok||!j.ok){m.textContent=j.error||'It did not work.';m.className='small warn';return}
     m.textContent='Added.';$('sbname').value='';$('sbfile').value='';sbl()}
    catch(e){m.textContent='It did not work.';m.className='small warn'}finally{b.disabled=false}};
-  const copyText=async(id,btn)=>{try{await navigator.clipboard.writeText($(id).textContent);btn.textContent='Copied'}catch{const r=document.createRange();r.selectNodeContents($(id));getSelection().removeAllRanges();getSelection().addRange(r)}setTimeout(()=>btn.textContent='Copy',1500)};
   const pairLoad=async(path,method)=>{try{const j=await (await fetch(path,{method:method,headers:H})).json();SV.local=!!j.local;foot();$('pairsec').textContent=j.secret||'not available';$('paircode').textContent=j.code||'not available';
    $('pairlocal').textContent=j.local?'The relay listens only on this PC ('+j.address+'), so the pairing code works on this PC only. To use it from another computer, choose the network address first (Listening address page).':'Listening on the network ('+j.address+'). Anyone on this network can read the traffic. Use only on a network you trust.'}catch{$('pairsec').textContent='not available';$('paircode').textContent='not available'}};
   $('paircopy').onclick=()=>copyText('pairsec',$('paircopy'));
@@ -84,7 +86,7 @@ async function refresh(){
 $('apply').onclick=async()=>{$('apply').disabled=true;await fetch('/api/engine/mode',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:J({mode:$('mode').value})});$('apply').disabled=false;refresh()};
 $('quality').onchange=async()=>{await fetch('/api/engine/quality',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:J({steps:+$('quality').value})});refresh()};
 $('lang').onchange=$('numbers').onchange=async()=>{await fetch('/api/engine/options',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:J({language:$('lang').value,numbers:$('numbers').checked})});refresh()};
-$('copylog').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($('log').textContent);
+$('copylog').onclick=()=>copyText('log',$('copylog'),'Copy log');
 $('restart').onclick=async()=>{await fetch('/api/engine/restart',{method:'POST',headers:H});refresh()};
 $('openDir').onclick=()=>fetch('/api/open-voices',{method:'POST',headers:H});
 $('file').onchange=()=>{const f=$('file').files[0];if(f&&!$('name').value)$('name').value=f.name.replace(/\.[^.]*$/,'').replace(/[^\p{L}\p{N} _.-]/gu,'').slice(0,60)};

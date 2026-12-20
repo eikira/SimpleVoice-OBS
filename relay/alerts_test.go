@@ -80,7 +80,7 @@ func TestStyleSanitizing(t *testing.T) {
 	}
 	for _, bad := range []alertStyle{
 		{Platform: "twitch", Event: "raid2"},
-		{Platform: "rumble", Event: "raid"},
+		{Platform: "youtube", Event: "raid"},
 		withFiles("twitch", "follow", "../etc/passwd", ""),
 		withFiles("twitch", "follow", "nope.webm", ""),
 		withFiles("twitch", "follow", "", "party.webm"),
@@ -390,7 +390,7 @@ func TestPanelAlertCallsAreLocalOnly(t *testing.T) {
 		Kinds  map[string][]map[string]string
 		Api    map[string]apiState
 	}
-	if json.Unmarshal(b, &m) != nil || code != 200 || len(m.Kinds["twitch"]) != 5 || len(m.Kinds["rumble"]) != 4 || m.Api["kick"].State != "none" {
+	if json.Unmarshal(b, &m) != nil || code != 200 || len(m.Kinds["twitch"]) != 5 || len(m.Kinds["rumble"]) != 5 || m.Api["kick"].State != "none" {
 		t.Fatalf("%d %s", code, b)
 	}
 	if code, _ := call("127.0.0.1:1", "POST", "/api/alerts/style", `{}`, false); code != 403 {

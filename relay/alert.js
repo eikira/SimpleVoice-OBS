@@ -563,6 +563,8 @@
         queue.push(ins);
         pump();
       },
+      // the alert on screen now, if it fits
+      showing: function (fits) { return current && current.shown && current.ins && fits(current.ins) ? current.ins : null; },
       // is an alert that fits playing or waiting?
       has: function (fits) { return !!(current && current.ins && fits(current.ins)) || queue.some(fits); },
       // the editor's still picture of one alert; it stays until the next show() or clear()

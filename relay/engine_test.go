@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -1531,5 +1532,45 @@ func TestChosenMLXShowsItsOwnErrorAndDoesNotFallBack(t *testing.T) {
 	}
 	if st := e.r.eng.status(); st.State != "error" || !strings.Contains(st.Msg, "mlx_audio") {
 		t.Fatalf("%+v", st)
+	}
+}
+
+// The transcription model takes gigabytes of memory: it may only be loaded while a voice is imported.
+func TestTranscriptionRunsInItsOwnProcessThatEnds(t *testing.T) {
+	py := needPython(t)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "worker.py"), workerPy, 0o644)
+	script := `
+import os, sys
+os.environ.update(OMNIVOICE_FAKE="1", OMNI_ASR_IDLE="1", OMNIVOICE_TOKEN="t")
+sys.path.insert(0, sys.argv[1])
+import worker
+t = worker.Transcriber(sys.argv[1])
+t.load()
+assert t.proc is None and worker.status["asr"] == "ready"
+assert t.transcribe("a.wav") == "This is a fake transcript."
+first = t.proc
+assert first.poll() is None
+t.transcribe("b.wav")
+assert t.proc is first, "a second import uses the same process"
+assert first.wait(15) == 0, "it ends by itself when idle"
+assert t.transcribe("c.wav") == "This is a fake transcript." and t.proc is not first
+t.stop()
+assert "torch" not in sys.modules and "transformers" not in sys.modules
+print("ok")
+`
+	out, err := exec.Command(py, "-I", "-c", script, dir).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "ok") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestTheEngineLogCanSayHowMuchMemoryIsUsed(t *testing.T) {
+	py := needPython(t)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "worker.py"), workerPy, 0o644)
+	out, err := exec.Command(py, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import worker; print(worker.memory())", dir).CombinedOutput()
+	if err != nil || runtime.GOOS == "linux" && !strings.Contains(string(out), "MB in RAM") {
+		t.Fatalf("%v %s", err, out)
 	}
 }

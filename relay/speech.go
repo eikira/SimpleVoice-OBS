@@ -209,7 +209,7 @@ func (r *relay) v1(w http.ResponseWriter, req *http.Request) {
 		r.voiceSaveRemote(w, req)
 	case req.Method == http.MethodPost && req.URL.Path == "/v1/voices/discard":
 		r.voiceDiscardRemote(w, req)
-	case (req.Method == http.MethodGet && req.URL.Path == "/v1/alerts/urls") || (req.Method == http.MethodPost && (req.URL.Path == "/v1/alerts/newid" || req.URL.Path == "/v1/alerts/adopt" || req.URL.Path == "/v1/alerts/test" || req.URL.Path == "/v1/alerts/chatname")):
+	case (req.Method == http.MethodGet && req.URL.Path == "/v1/alerts/urls") || (req.Method == http.MethodPost && (req.URL.Path == "/v1/alerts/newid" || req.URL.Path == "/v1/alerts/adopt" || req.URL.Path == "/v1/alerts/test" || req.URL.Path == "/v1/alerts/chatname" || req.URL.Path == "/v1/alerts/event")):
 		if r.paired(w, req) {
 			r.alertsV1(w, req)
 		}

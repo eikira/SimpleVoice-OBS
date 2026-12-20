@@ -201,14 +201,15 @@
   }
 
   function speak(item) {
-    return (item.clips || prepare(item)).then(function (blobs) { return playAll(blobs, item.dbg || null, item.gain); });
+    return (item.clips || prepare(item)).then(function (blobs) { if (item.onstart) item.onstart(); return playAll(blobs, item.dbg || null, item.gain); });
   }
 
   // ---- the donation voice and the alert of the same donation take turns --------------------------
   // The voice line arrives with "turn" (what it is about). It is generated at once but held until the matching alert
   // is there, and then spoken TURN_GAP_MS before or after it, so the two never sound at once. Without an alert
   // within TURN_WAIT_MS it is spoken on its own.
-  var TURN_GAP_MS = 250, TURN_WAIT_MS = 20000;
+  // A style with "Voice starts with the alert" (voiceWith) starts both together instead.
+  var TURN_GAP_MS = 250, TURN_WAIT_MS = 20000, START_WAIT_MS = 15000;
   var held = [];   // voice lines waiting for their alert
   var alone = [];  // alerts that ended without a voice line: { ins, at }
 
@@ -237,9 +238,22 @@
     });
   }
 
+  // Speaks a line together with an alert: `started` resolves when the voice is heard, ins.speaking when it is done.
+  function sayWith(item, ins) {
+    ins.voiced = true;
+    var started = new Promise(function (res) {
+      item.onstart = res;
+      setTimeout(res, START_WAIT_MS); // the alert never waits for good
+    });
+    ins.speaking = say(item).then(function () { item.onstart(); });
+    return started;
+  }
+
   function hold(item) {
     item.clips = prepare(item);
     item.clips.catch(function () { /* reported when it is its turn */ });
+    var on = alertView.showing(function (ins) { return ins.voiceWith && !ins.voiced && fits(item, ins); });
+    if (on) { sayWith(item, on); return; } // its alert started already
     var now = Date.now();
     alone = alone.filter(function (a) { return now - a.at < TURN_WAIT_MS; });
     for (var i = 0; i < alone.length; i++) {
@@ -259,6 +273,10 @@
   }
 
   function beforeAlert(ins) {
+    if (ins.voiceWith) {
+      var line = take(ins);
+      return line ? sayWith(line, ins) : null;
+    }
     var item = take(ins, 'before');
     if (!item) return null;
     ins.voiced = true;
@@ -266,6 +284,7 @@
   }
 
   function afterAlert(ins) {
+    if (ins.speaking) return ins.speaking; // the next alert waits for the voice that started with this one
     var item = take(ins);
     if (item) return pause().then(function () { return say(item); });
     if (!ins.voiced) alone.push({ ins: ins, at: Date.now() });

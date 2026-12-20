@@ -30,7 +30,7 @@ import (
 
 // the event kinds a platform can send (what the platform's own events are mapped to)
 var alertPlatformKinds = map[string][]string{
-	"rumble":  {"follow", "sub", "gift", "tip"},
+	"rumble":  {"follow", "sub", "gift", "tip", "raid"}, // raid: not in Rumble's API, the browser extension sees it in the chat
 	"youtube": {"sub", "gift", "tip"},
 	"twitch":  {"follow", "sub", "gift", "tip", "raid"},
 	"kick":    {"follow", "sub", "gift", "tip"},
@@ -54,6 +54,8 @@ type alertStyle struct {
 	Random   bool    `json:"random"` // in the randomizer: one of the fitting styles that are is picked by chance
 	Min      float64 `json:"min"`    // the style is used from this amount (money, gifted subs, raid viewers)
 	Max      float64 `json:"max"`    // up to this amount; 0 = no upper limit
+
+	VoiceWith bool `json:"voiceWith"` // the donation voice starts with this alert, not before or after it
 
 	Duration     int  `json:"duration"` // milliseconds
 	EndWithMedia bool `json:"endWithMedia"`
@@ -98,9 +100,17 @@ func eventLabel(platform, kind string) string {
 	return eventLabels[kind]
 }
 
+// defaultTextFor: Rumble does not say how many viewers come with a raid, so its text has no number.
+func defaultTextFor(platform, event string) string {
+	if platform == "rumble" && event == "raid" {
+		return "{name} raided the stream!"
+	}
+	return defaultText[event]
+}
+
 func defaultStyle(platform, event string) alertStyle {
 	text := newItem("text")
-	text.ID, text.Name, text.Text = "t1", "Text 001", defaultText[event]
+	text.ID, text.Name, text.Text = "t1", "Text 001", defaultTextFor(platform, event)
 	return alertStyle{
 		Platform: platform, Event: event, Name: eventLabel(platform, event), Enabled: true, Duration: 6000, Loops: 2, GiftSteps: defaultGiftSteps(),
 		Items: []alertItem{text}, AnimIn: "fade", AnimOut: "fade", AnimMs: 500,
@@ -300,12 +310,15 @@ func instruction(s alertStyle, e alertEvent, hasMedia func(string) bool) map[str
 		}
 	}
 	return map[string]interface{}{"v": 2, "platform": e.Platform, "kind": e.Kind, "dur": s.Duration, "endWithMedia": (s.EndWithMedia || loops > 1) && timed,
-		"who": e.Name, "amount": e.Amount, "loops": loops, "items": items, "anim": map[string]interface{}{"in": s.AnimIn, "out": s.AnimOut, "ms": s.AnimMs}}
+		"who": e.Name, "amount": e.Amount, "voiceWith": s.VoiceWith, "loops": loops, "items": items, "anim": map[string]interface{}{"in": s.AnimIn, "out": s.AnimOut, "ms": s.AnimMs}}
 }
 
 // sampleEvent is what the editor's preview and the test button show.
 func sampleEvent(platform, kind string) alertEvent {
 	e := alertEvent{Platform: platform, Kind: kind, Name: "ViewerName", Test: true}
+	if platform == "rumble" && kind == "raid" {
+		return e // no number of viewers
+	}
 	switch kind {
 	case "tip":
 		e.Amount, e.Currency, e.Message = 5, "USD", "Great stream, keep it up!"
@@ -348,6 +361,7 @@ type alerts struct {
 	buckets map[string]*bucket
 	last    map[string]string // the style the randomizer took last, per platform and event
 	chat    []*chatNote       // rants and gifts the extension saw in the chat (see alerts_chat.go)
+	raidAt  time.Time         // the last Rumble raid alert (at most one a minute)
 	now     func() time.Time
 }
 
@@ -690,6 +704,24 @@ func (a *alerts) deliver(platform string, ins map[string]interface{}) int {
 		n += a.hub.broadcast(id, line)
 	}
 	return n
+}
+
+// raid shows the alert for a raid the extension saw in the Rumble chat. It passes the same checks as every
+// platform event, and there is at most one a minute.
+func (a *alerts) raid(name, id string) (listeners int, why string) {
+	a.mu.Lock()
+	soon := !a.raidAt.IsZero() && a.now().Sub(a.raidAt) < time.Minute
+	a.mu.Unlock()
+	if soon {
+		return 0, "too fast"
+	}
+	n, why := a.emit(alertEvent{ID: plainText(id, 80), Platform: "rumble", Kind: "raid", Name: name})
+	if why == "" {
+		a.mu.Lock()
+		a.raidAt = a.now()
+		a.mu.Unlock()
+	}
+	return n, why
 }
 
 // expects says whether an event of this kind would show an alert on the address id.

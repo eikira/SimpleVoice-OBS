@@ -30,6 +30,19 @@ func TestTheVoiceWaitsOnlyWhenAnAlertWillCome(t *testing.T) {
 	}
 }
 
+func TestAStyleCanStartTheVoiceWithItsAlert(t *testing.T) {
+	s := defaultStyle("rumble", "gift")
+	s.ID, s.VoiceWith = "0123456789ab", true
+	c, err := sanitizeStyle(s, func(string) bool { return true })
+	if err != nil || !c.VoiceWith {
+		t.Fatalf("saved: %v %v", c.VoiceWith, err)
+	}
+	e := alertEvent{Platform: "rumble", Kind: "gift", Name: "Rich", Amount: 5}
+	if instruction(c, e, func(string) bool { return false })["voiceWith"] != true {
+		t.Fatal("the OBS page is not told")
+	}
+}
+
 func TestTheVoiceLineCarriesItsTurn(t *testing.T) {
 	p := validate(map[string]interface{}{"text": "hi", "voice": "v", "turn": map[string]interface{}{"kind": "gift", "name": "Rich", "amount": 5.0, "order": "before"}})
 	if p == nil || p.Turn == nil || p.Turn.Kind != "gift" || p.Turn.Name != "Rich" || p.Turn.Amount != 5 || p.Turn.Order != "before" {

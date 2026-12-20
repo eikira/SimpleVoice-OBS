@@ -251,3 +251,23 @@ button.x { min-height: 28px; min-width: 28px; padding: 0 8px; font-size: 18px; l
 
 /* the list of a dropdown has its own background: give it the colors of the page so the names stay readable in dark mode */
 select option, select optgroup { background: var(--field); color: var(--t); }
+
+/* ---- the open style editor stays on the screen ---- */
+/* Only here: preview and buttons stay, the settings column has its own scroll bar. Every other page is an ordinary
+   page. (Narrow and very low windows keep the ordinary page here too.) */
+@media (min-width: 900px) and (min-height: 480px) {
+  body:has(.page:not([hidden]) .view:not([hidden]) .ed) { height: 100vh; overflow: hidden; }
+  body:has(.page:not([hidden]) .view:not([hidden]) .ed) #main { height: 100vh; display: flex; flex-direction: column; overflow: auto; padding-bottom: 16px; }
+  body:has(.page:not([hidden]) .view:not([hidden]) .ed) .page:not([hidden]), body:has(.page:not([hidden]) .view:not([hidden]) .ed) .view:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  body:has(.page:not([hidden]) .view:not([hidden]) .ed) .view:not([hidden]) > :not(.ed) { flex: none; }
+  .ed { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .ed .left { min-height: 0; overflow: auto; }
+  .ed .right { position: static; min-height: 0; max-height: none; }
+  .ed .stage { flex: none; align-self: center; width: min(100%, max(360px, (100vh - 390px) * 16 / 9)); }
+}
+/* low screens (Full HD at 125 %): the editor's heading a little tighter */
+@media (min-width: 900px) and (max-height: 850px) {
+  body:has(.page:not([hidden]) .view:not([hidden]) .ed) #main { padding-top: 16px; }
+  body:has(.page:not([hidden]) .view:not([hidden]) .ed) .page, body:has(.page:not([hidden]) .view:not([hidden]) .ed) .view { gap: 12px; }
+  body:has(.page:not([hidden]) .view:not([hidden]) .ed) .head h1 { font-size: 22px; }
+}

@@ -463,9 +463,11 @@
         view = 'style';
         right.append(el('h2', null, 'Style'));
         nameInput = text(s, 'name', { max: 60, ph: 'For example ' + kindLabel });
-        box.append(group('General', [field('Name', nameInput, true), chk(s, 'enabled', 'This style is on'), chk(s, 'random', 'In the randomizer')]));
+        box.append(group('General', [field('Name', nameInput, true), chk(s, 'enabled', 'This style is on'), chk(s, 'random', 'In the randomizer')].concat(
+          // follows have no voice line, so there is nothing to start together
+          kind === 'follow' ? [] : [chk(s, 'voiceWith', 'Voice starts with the alert')])));
         var when = [];
-        if (amountLabel[kind]) {
+        if (amountLabel[kind] && !(s.platform === 'rumble' && kind === 'raid')) { // Rumble gives no viewer count
           when.push(field('From ' + amountLabel[kind].toLowerCase(), numberOf(s, 'min')));
           when.push(field('Up to (0 = no limit)', numberOf(s, 'max')));
         }

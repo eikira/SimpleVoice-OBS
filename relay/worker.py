@@ -1,4 +1,4 @@
-# SimpleVoice OBS engine worker: keeps a voice engine and the transcription model loaded.
+# SimpleVoice OBS engine worker: keeps a voice engine loaded. The transcription model runs in a second process, only while needed.
 # Started and stopped by the SimpleVoice OBS relay. It only listens on 127.0.0.1 and needs a token.
 #
 #   --backend omnivoice   graphics card (NVIDIA, Apple MPS or MLX, Intel Arc), clones voices from a reference recording
@@ -11,17 +11,20 @@
 import argparse
 import faulthandler
 import hmac
+import http.client
 import io
 import json
 import math
 import os
 import re
+import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
 import wave
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 if sys.platform == "darwin":
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")  # operations the Apple GPU lacks run on the CPU instead
@@ -150,6 +153,37 @@ def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
+def memory():
+    """This process's memory in words: what is in RAM now and, on Windows, what is reserved for it."""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS_EX
+                _fields_ = [("cb", ctypes.c_uint32), ("faults", ctypes.c_uint32)] + [(n, ctypes.c_size_t) for n in (
+                    "peak_ws", "ws", "peak_paged", "paged", "peak_nonpaged", "nonpaged", "pagefile", "peak_pagefile", "private")]
+
+            k32 = ctypes.WinDLL("kernel32")  # its own handle, so the argument types set here touch nothing else
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            k32.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+            c = Counters()
+            c.cb = ctypes.sizeof(c)
+            if not k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb):
+                return "unknown"
+            return "%d MB in RAM, %d MB reserved" % (c.ws >> 20, c.private >> 20)
+        with open("/proc/self/status") as f:  # Linux; elsewhere there is no such file
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return "%d MB in RAM" % (int(line.split()[1]) >> 10)
+    except Exception:
+        pass
+    return "unknown"
+
+
+def log_memory(after):
+    log("memory after %s: %s" % (after, memory()))
+
+
 class NoGPU(RuntimeError):
     pass
 
@@ -214,8 +248,11 @@ class OmniBackend:
         log("loading PyTorch...")
         import torch
 
+        log_memory("loading PyTorch")
         log("loading the OmniVoice code...")
         from omnivoice import OmniVoice
+
+        log_memory("loading the OmniVoice code")
 
         dev, name = pick_device(torch)
         if dev is None:
@@ -225,6 +262,7 @@ class OmniBackend:
         self.model = OmniVoice.from_pretrained(model_dir, device_map=dev, dtype=torch.float16)
         self.prompts = {}  # reference voice -> prepared prompt, so each voice is analysed only once
         status["device"] = name
+        log_memory("loading the voice model")
         log("warming up (the first sentence is slow)...")
         try:  # first run compiles GPU kernels; do it now, not during the first chat message
             with torch.inference_mode():
@@ -376,7 +414,7 @@ def to_wav(pcm, sr):
     return buf.getvalue()
 
 
-# ---- transcription (Whisper), loaded at start so it is ready when a recording is imported --------
+# ---- transcription (Whisper): only needed when a voice is imported, so it runs in its own short-lived process ----
 
 
 def split_audio(a, sr, limit=28.0, search=4.0):
@@ -397,45 +435,27 @@ def split_audio(a, sr, limit=28.0, search=4.0):
     return segs
 
 
-class Transcriber:
+class Whisper:
+    """The transcription model. It lives only in the transcription process (--asr-server)."""
+
     def __init__(self, asr_dir):
         self.dir = asr_dir
         self.pipe = None
-        self.ready = threading.Event()
-
-    def begin(self):
-        """Starts loading. This runs after the voice engine has loaded (or failed), never at the same
-        time: two threads importing PyTorch and transformers together can break each other's imports."""
-        threading.Thread(target=self.load, daemon=True).start()
 
     def load(self):
-        try:
-            if FAKE:
-                status["asr"], status["asr_device"] = "ready", "fake"
-                return
-            if not os.path.isdir(self.dir):
-                raise RuntimeError("The transcription model is not installed. Run Setup again to add it.")
-            import torch
-            from transformers import pipeline
+        if FAKE or self.pipe is not None:
+            return
+        import torch
+        from transformers import pipeline
 
-            # On a big GPU Whisper lives there too; otherwise it uses the CPU and leaves the video memory to the voices.
-            picked, _ = pick_device(torch)  # the same card as the voice engine, when it is an NVIDIA card with room
-            gpu = bool(picked) and picked.startswith("cuda:") and torch.cuda.get_device_properties(int(picked[5:])).total_memory >= 12 * 2**30
-            dev = picked if gpu else "cpu"
-            self.pipe = pipeline("automatic-speech-recognition", model=self.dir, dtype=torch.float16 if gpu else torch.float32, device=dev)
-            status["asr"], status["asr_device"] = "ready", "GPU" if gpu else "CPU"
-            log("transcription model ready on %s" % status["asr_device"])
-        except Exception as e:
-            status["asr"], status["asr_error"] = "error", str(e)
-            log("transcription model failed to load: %r" % e)
-        finally:
-            self.ready.set()
+        # On a big GPU Whisper lives there too; otherwise it uses the CPU and leaves the video memory to the voices.
+        picked, _ = pick_device(torch)  # the same card as the voice engine, when it is an NVIDIA card with room
+        gpu = bool(picked) and picked.startswith("cuda:") and torch.cuda.get_device_properties(int(picked[5:])).total_memory >= 12 * 2**30
+        self.pipe = pipeline("automatic-speech-recognition", model=self.dir, dtype=torch.float16 if gpu else torch.float32, device=picked if gpu else "cpu")
+        log("transcription model loaded on %s" % ("GPU" if gpu else "CPU"))
 
     def transcribe(self, wav):
-        if not self.ready.wait(600):
-            raise RuntimeError("The transcription model is still loading. Try again in a minute.")
-        if status["asr"] != "ready":
-            raise RuntimeError(status["asr_error"] or "The transcription model is not available.")
+        self.load()
         if FAKE:
             return "This is a fake transcript."
         import numpy as np
@@ -454,6 +474,119 @@ class Transcriber:
             if len(seg) > 1600:
                 out.append(self.pipe({"array": seg, "sampling_rate": 16000})["text"].strip())
         return " ".join(t for t in out if t)
+
+
+def serve_transcription(a):
+    """The transcription process: one request at a time, and it ends after some idle minutes, which gives
+    all of its memory back to the system."""
+    threading.Thread(target=watch_parent, args=(a.parent,), daemon=True).start()
+    whisper = Whisper(a.asr)
+
+    class One(Handler):
+        def do_POST(self):
+            if not self.allowed():
+                return
+            try:
+                self.reply(200, {"text": whisper.transcribe(str(self.body()["wav"]))})
+            except Exception as e:
+                log("transcription failed: %r" % e)
+                self.reply(500, {"error": str(e)})
+
+    server = HTTPServer(("127.0.0.1", a.port), One)
+    server.timeout = float(os.environ.get("OMNI_ASR_IDLE", "180"))
+    idle = []
+    server.handle_timeout = lambda: idle.append(True)
+    while not idle:
+        server.handle_request()
+    log("transcription process ends: not used for a while")
+    os._exit(0)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Transcriber:
+    """The worker's side: starts the transcription process when a recording is imported."""
+
+    def __init__(self, asr_dir):
+        self.dir = asr_dir
+        self.ready = threading.Event()
+        self.lock = threading.Lock()
+        self.proc = None
+        self.port = 0
+
+    def begin(self):
+        """Runs after the voice engine has loaded (or failed)."""
+        threading.Thread(target=self.load, daemon=True).start()
+
+    def load(self):
+        """Loads nothing: it only says whether transcription is installed."""
+        if FAKE or os.path.isdir(self.dir):
+            status["asr"] = "ready"
+        else:
+            status["asr"], status["asr_error"] = "error", "The transcription model is not installed. Run Setup again to add it."
+            log("transcription is not available: the model is not installed")
+        self.ready.set()
+
+    def stop(self):
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.kill()
+            self.proc.wait()
+            if self.proc.stdin:
+                self.proc.stdin.close()
+            self.proc = None
+
+    def start(self):
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        self.stop()
+        self.port = free_port()
+        args = [sys.executable, os.path.abspath(__file__), "--asr-server", "--parent", str(os.getpid()), "--port", str(self.port), "--asr", self.dir]
+        # The process watches its stdin to end with this one (not on Windows: there it watches the process itself).
+        # Setting stdin also makes Windows hand over the log pipes.
+        self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL if os.name == "nt" else subprocess.PIPE,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def ask(self, wav):
+        self.start()
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=600)  # never through a proxy
+        try:
+            deadline = time.time() + 60
+            while True:
+                try:
+                    conn.connect()
+                    break
+                except OSError:
+                    if self.proc.poll() is not None or time.time() > deadline:
+                        raise
+                    time.sleep(0.1)
+            conn.request("POST", "/transcribe", json.dumps({"wav": wav}), {"X-Worker-Token": token, "Content-Type": "application/json"})
+            resp = conn.getresponse()
+            return resp.status, json.loads(resp.read())
+        finally:
+            conn.close()
+
+    def transcribe(self, wav):
+        if not self.ready.wait(600):
+            raise RuntimeError("The engine is still loading. Try again in a minute.")
+        if status["asr"] != "ready":
+            raise RuntimeError(status["asr_error"] or "The transcription model is not available.")
+        with self.lock:
+            for attempt in (1, 2):
+                try:
+                    code, out = self.ask(wav)
+                    break
+                except (OSError, http.client.HTTPException, ValueError) as e:
+                    self.stop()  # it may just have ended for being idle: once more with a new one
+                    if attempt == 2:
+                        raise RuntimeError("The transcription process stopped (%s)." % e)
+        if code != 200:
+            raise RuntimeError(out.get("error", "transcription failed"))
+        return out["text"]
 
 
 # ---- HTTP ------------------------------------------------------------------------------------
@@ -584,10 +717,12 @@ def load(a):
     # If loading takes long, print where every thread is stuck, so the engine log shows the reason.
     wait = float(os.environ.get("OMNIVOICE_DUMP_AFTER", "45"))
     log("worker started (Python %s, process %d)" % (sys.version.split()[0], os.getpid()))
+    log_memory("starting Python")
     faulthandler.dump_traceback_later(wait, repeat=True, file=sys.stderr)
     try:
         backend = make_backend("gpu" if a.backend == "omnivoice" else "cpu", a)
         status["state"] = "ready"
+        log_memory("the warm-up" if backend.kind == "gpu" else "loading the engine")
         log("engine ready on %s" % status["device"])
     except Exception as e:
         status["state"], status["error"] = "error", str(e)
@@ -629,11 +764,14 @@ def main():
     ap.add_argument("--asr", default="")
     ap.add_argument("--make-starters", default="")
     ap.add_argument("--only", default="")  # with --make-starters: comma separated names, default all
+    ap.add_argument("--asr-server", action="store_true")  # the transcription process, started by the worker itself
     a = ap.parse_args()
     if a.make_starters:
         return make_starters(a)
     if not a.port:
         ap.error("--port is required")
+    if a.asr_server:
+        return serve_transcription(a)
     threading.Thread(target=watch_parent, args=(a.parent,), daemon=True).start()
     server = Server(("127.0.0.1", a.port), Handler)
     transcriber = Transcriber(a.asr)

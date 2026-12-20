@@ -29,7 +29,7 @@ import (
 //go:embed worker.py
 var workerPy []byte
 
-const version = "1.3.0"
+const version = "1.3.3"
 
 // minExtension is the oldest browser extension this version is made for; the panel tells the user to update an older one.
 const minExtension = "0.3.5"
