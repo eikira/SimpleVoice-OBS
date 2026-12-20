@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat controls</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--
+  Pin, unpin and delete chat messages. Served by the relay on its own computer only:
+  http://127.0.0.1:8787/chat/control.html?id=CHAT-ID (a browser tab, or in OBS: Docks -> Custom Browser Docks).
+  It sends orders to the relay, which passes them to every open chat overlay. It never shows on the stream.
+-->
+<style>
+  body { margin: 0; padding: 8px; background: #16161a; color: #eee; font: 14px/1.35 system-ui, sans-serif; }
+  #state { color: #aaa; font-size: 12px; margin: 0 0 8px; }
+  #state.bad { color: #ffb347; }
+  .row { border: 1px solid #333; border-radius: 6px; padding: 6px 8px; margin: 0 0 6px; }
+  .row.pinned { border-color: #e0a800; }
+  .row.gone { opacity: .4; }
+  .who { font-weight: 700; }
+  .don { color: #ffd166; font-weight: 700; margin-left: 6px; }
+  .text { overflow-wrap: anywhere; margin: 2px 0 5px; }
+  button { font: inherit; font-size: 12px; margin-right: 6px; padding: 3px 10px; background: #2b2b33; color: #eee; border: 1px solid #555; border-radius: 4px; cursor: pointer; }
+  button:disabled { cursor: default; opacity: .5; }
+</style>
+</head>
+<body>
+<p id="state">Connecting...</p>
+<div id="list"></div>
+<script src="../lib/chatmaker.js"></script>
+<script src="../lib/link.js"></script>
+<script src="control.js"></script>
+</body>
+</html>
