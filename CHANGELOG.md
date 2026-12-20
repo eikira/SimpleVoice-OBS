@@ -3,6 +3,12 @@
 Version numbers: the first production release is 1.0.0. Updates go up by 0.0.1 (1.0.1, 1.0.2, ... 1.0.9), then 1.1.0.
 Each entry says what changed and what is **not verified**.
 
+## 1.3.4
+Use it with extension 0.5.3 (unchanged).
+
+- **New:** alert styles can be deleted: a *Delete* button on every style in the Alerts tab and in the style editor (beside *Discard*, *Save style*, *Back*). It asks first; media files stay.
+- **Fixed:** *Discard* right after a change could still save it (the pending automatic save ran afterwards).
+
 ## 1.3.3
 Use it with extension 0.5.3.
 

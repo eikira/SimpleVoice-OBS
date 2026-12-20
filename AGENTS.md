@@ -6,7 +6,7 @@ Together with the source, this file is enough to continue the project. Details o
 ## 1. What the product is
 **SimpleVoice OBS** lets a streamer type text and have it spoken in a chosen voice into OBS. An installer (Setup; Windows, Linux, macOS) installs a
 background program (the Relay) and an engine (Python, PyTorch, OmniVoice for the graphics card, Kokoro for the processor, Whisper for transcribing). OmniVoice runs on an NVIDIA card, an Apple GPU, and the Intel Arc cards that Setup accepts.
-Owner: eikira. Licence: GPL-3.0-or-later. Version 1.0.0 is the first production release; 1.3.3 is the current release (prepared; not yet published; 1.3.0 was prepared without the Rumble raid alert); 1.2.2, 1.2.1, 1.2.0 and 1.1.0 were prepared in December 2026; 1.0.4 is the last published one.
+Owner: eikira. Licence: GPL-3.0-or-later. Version 1.0.0 is the first production release; 1.3.4 is the current release (prepared; not yet published; 1.3.0 was prepared without the Rumble raid alert); 1.2.2, 1.2.1, 1.2.0 and 1.1.0 were prepared in December 2026; 1.0.4 is the last published one.
 
 ## 2. Names (use exactly these)
 | Thing | Name |
