@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SimpleVoice OBS alerts</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: transparent; overflow: hidden; }
+  #root { position: fixed; inset: 0; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="/alerts/alert.js"></script>
+<script src="/lib/link.js"></script>
+<script>
+(function () {
+  'use strict';
+  // Read-only page: it has only an ID, draws what the relay sends and sends nothing back.
+  var id = new URLSearchParams(location.search).get('id') || '';
+  var a = SVAlert.create(document.getElementById('root'), {
+    mediaUrl: function (n) { return '/alerts/media/' + encodeURIComponent(n) + '?id=' + encodeURIComponent(id); }
+  });
+  if (id) SVLink.open('', id, {
+    alert: function (data) {
+      try { a.enqueue(JSON.parse(data)); } catch (err) { /* not an alert */ }
+    }
+  });
+})();
+</script>
+</body>
+</html>
