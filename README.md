@@ -87,7 +87,7 @@ Each platform has its own page under *Platforms and alerts*: API connection, OBS
 
 | Platform | How it connects | What becomes an alert |
 |---|---|---|
-| Rumble | your Live Stream API key (the relay asks every 4 seconds) | follows, subscriptions, gifted subscriptions, tips (rants) |
+| Rumble | your Live Stream API key (the relay asks every 4 seconds) | follows, subscriptions, gifted subscriptions, tips (rants); raids, which the API does not have, are reported by the browser extension (0.5.1) from the chat, so the Rumble chat must be open in that browser |
 | YouTube | your own Google Cloud OAuth client (Client ID and secret), device login; the live chat is read every 10 seconds or slower (YouTube's daily quota applies) | new members, gifted memberships, Super Chats and Super Stickers |
 | Twitch | your own application's Client ID (public client), device login, EventSub | follows, subscriptions, gifts, cheers, raids |
 | Kick | OAuth with PKCE and a webhook that needs a PUBLIC address (for example a tunnel) | follows, subscriptions, gifts, kicks |

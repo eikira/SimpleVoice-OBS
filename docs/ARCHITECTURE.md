@@ -6,7 +6,7 @@ SimpleVoice OBS has three parts that ship together in one installer.
  Browser extension ──HTTP──►  SimpleVoice OBS Relay (Go, one exe, tray icon)  ──HTTP + token──► worker.py (Python)
  (Chrome, Firefox)               │   control panel (panel.html)                                  ├─ OmniVoice backend (GPU, cloning)
   OBS Connector)                   │   OBS overlay (overlay.html / overlay.js)                     ├─ Kokoro backend (CPU, built-in voices)
- OBS Browser Source ──────────────►│   voices folder (WAV + TXT pairs)                             └─ Whisper (transcription)
+ OBS Browser Source ──────────────►│   voices folder (WAV + TXT pairs)                             └─ Whisper (transcription: own process, only while used)
                                    └─ ffmpeg (conversion, saving)
  Setup (Go, one exe) installs all of the above, plus Python, PyTorch and the models.
 ```
@@ -36,7 +36,7 @@ SimpleVoice OBS has three parts that ship together in one installer.
 | `tray_windows.go`, `tray_other.go` | Tray icon, menu, autostart, log, data folder (`%LOCALAPPDATA%\SimpleVoiceOBS`). |
 | `panel.html` and `panel_nav.js`, `panel_media.js`, `panel_platform.js`, `panel_alerts.js`, `panel_backup.js` | The control panel: one page with a left menu (SimpleVoice, Media manager, Platforms and alerts; there is no "More" entry). The scripts are embedded (`panelScripts`) and served as `/panel/<name>.js`. No libraries. |
 | `media.go`, `media_run.go`, `media_webp.go` | Media manager: what a file is (`ffmpeg -i`), the rules, the queue (one ffmpeg at a time), progress, cancel, folder, `/api/media/*`; the animated-WebP header reader. |
-| `alerts.go`, `alerts_items.go` (the items of a style; old styles are converted by `migrateStyle`), `alerts_chat.go` (names seen in the chat, `/v1/alerts/chatname`), `alerts_http.go`, `alerts.html`, `alert.js` (draws items; border, glow and box fill on canvases; shapes as path data) | Alerts: styles, OBS addresses (IDs), limits; `/api/alerts*`, signed `/v1/alerts/*`, `/overlay.html?id=` (global), `/alerts?id=` (per platform), `/alerts/media/<name>?id=`. |
+| `alerts.go`, `alerts_items.go` (the items of a style; old styles are converted by `migrateStyle`), `alerts_chat.go` (names seen in the chat, `/v1/alerts/chatname`; Rumble raids reported by the extension come in at `/v1/alerts/event`, at most one a minute), `alerts_http.go`, `alerts.html`, `alert.js` (draws items; border, glow and box fill on canvases; shapes as path data) | Alerts: styles, OBS addresses (IDs), limits; `/api/alerts*`, signed `/v1/alerts/*`, `/overlay.html?id=` (global), `/alerts?id=` (per platform), `/alerts/media/<name>?id=`. |
 | `platforms.go`, `platforms_oauth.go`, `platform_twitch.go`, `platform_youtube.go`, `platform_kick.go`, `platforms_http.go`, `ws.go` | Platform connections (the relay connects out): keys in `platform-keys.json`, device logins, loops, Kick's webhook, a small WebSocket client; `/api/platform*`. |
 | `backup.go`, `backup_http.go`, `internal/aeszip/` | Backup and restore (zip, AES-256 for passwords); the vendored zip library. |
 | `sign.go` | Signed calls (SV4), shared verbatim with the standalone relay. |

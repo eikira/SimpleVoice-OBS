@@ -3,6 +3,31 @@
 Version numbers: the first production release is 1.0.0. Updates go up by 0.0.1 (1.0.1, 1.0.2, ... 1.0.9), then 1.1.0.
 Each entry says what changed and what is **not verified**.
 
+## 1.3.3
+Use it with extension 0.5.3.
+
+- **Fixed:** the alert lists, media manager and other pages look as in 1.3.1 again; only the open style editor keeps to the screen (1.3.2 had put every page into that layout).
+- **Fixed:** *Copy log* (and the pairing copy buttons) work over a network address too, and say what happened.
+- **New:** the engine log says how much memory the engine uses after each loading step.
+
+**Not verified:** the memory lines on Windows and macOS (macOS shows "unknown"), and copying from a second PC.
+
+## 1.3.2
+Use it with extension 0.5.2.
+
+- **Less memory:** the transcription model (Whisper) is no longer loaded at start. It runs in its own process when a voice is imported and ends after three idle minutes, which gives its memory back.
+- **New:** alert styles have *Voice starts with the alert*. Unticked, the before / after choice of the extension applies.
+- **Fixed:** the panel's pages stay on the screen again; only the part that does not fit scrolls (in the style editor: the settings column). Media manager: folder, upload and filters on the left, the files on the right.
+
+**Not verified:** the memory saved on a real PC, and the new checkbox with a real voice in OBS.
+
+## 1.3.1
+Adds the Rumble raid alert. Use it with extension 0.5.1.
+
+- **New:** Rumble has a **Raid** alert style (default text "{name} raided the stream!"; Rumble gives no viewer count). Rumble's API has no raids, so the browser extension reports the raid it sees in the chat (`POST /v1/alerts/event`, signed). At most one raid alert a minute.
+
+**Not verified:** a real raid on Rumble.
+
 ## 1.3.0
 Alerts rebuilt, plus what the extension 0.5.0 needs for its credits roll and emoji overlay. Use it with extension 0.5.0.
 
