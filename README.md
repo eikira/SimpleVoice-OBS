@@ -30,7 +30,7 @@ One installer sets up a small background program (the **SimpleVoice OBS Relay**)
 1. Download the zip for your system from the releases page and unzip it.
 2. Start the Setup (Windows: `SimpleVoice-OBS-Setup.exe`; Linux and macOS: `chmod +x` the file and run it), choose what to install and click **Install**. No administrator rights needed.
 3. In the control panel that opens, copy the **pairing code** (*Settings*).
-4. In the extension, open *Settings*, paste it under *Pairing with Speechrelay* and click **Connect**. Use extension **0.5.3**.
+4. In the extension, open *Settings*, paste it under *Pairing with Speechrelay* and click **Connect**. Use extension **0.5.4**.
 5. In OBS, add a Browser Source with the address shown for what you want to see.
 
 Allow the program and `python.exe` if Windows or your firewall asks. On macOS, the first start may need right-click, *Open*.
@@ -50,11 +50,13 @@ Each platform page has a **Connection** tab (login or API key, OBS addresses) an
 | Platform | Connect with | Alerts |
 |---|---|---|
 | Rumble | Live Stream API key | follows, subscriptions, gifted subscriptions, rants, raids |
-| YouTube | your own Google Cloud OAuth client | members, gifted memberships, Super Chats and Stickers |
+| YouTube | your own Google Cloud login key (Client ID and secret; the YouTube page shows how, step by step) | new subscribers (only public subscriptions, checked once a minute), new members, member milestones, gifted memberships, Super Chats, Super Stickers |
 | Twitch | your own application's Client ID | follows, subscriptions, gifts, cheers, raids |
 | Kick | OAuth and a webhook (needs a public address) | follows, subscriptions, gifts, kicks |
 
 **Rumble raids** are not in Rumble's API: the extension sees them in the chat, so keep the Rumble chat open in that browser. Rumble gives no viewer count.
+
+**Follows in the chat:** the extension's *Shout-outs* (0.5.4) can greet every new follower in your chat. SimpleVoice OBS passes the follows of the connected platforms to it; nothing to set up here.
 
 Add one **global** address to OBS for all platforms, or one address per platform.
 
@@ -78,7 +80,7 @@ Drop files in, check them, and confirm. They are converted once so OBS plays the
 | Sound | M4A (AAC), up to 192 kbit/s stereo |
 | Picture / GIF | WebP / animated WebP |
 
-**Transparency is kept:** if the source has an alpha channel, it stays transparent in the WebM or WebP (for example a VP9 WebM or a MOV with alpha, a PNG or a GIF). Exception: a **VP8** WebM loses its transparency, so export it as VP9 or MOV.
+**Transparency is kept:** if the source has an alpha channel, it stays transparent in the WebM or WebP (for example a VP8 or VP9 WebM or a MOV with alpha, a PNG or a GIF). A VP8 WebM lost its transparency before 1.3.5.
 
 A large animated WebP may fail to convert; use the GIF or video instead.
 

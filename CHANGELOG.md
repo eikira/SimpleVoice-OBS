@@ -3,6 +3,18 @@
 Version numbers: the first production release is 1.0.0. Updates go up by 0.0.1 (1.0.1, 1.0.2, ... 1.0.9), then 1.1.0.
 Each entry says what changed and what is **not verified**.
 
+## 1.3.5
+Use it with extension 0.5.4 (0.5.3 works too).
+
+- **Fixed:** YouTube connected but then showed "YouTube answered 400": the relay asked YouTube for the running broadcast with two filters at once, which YouTube refuses. YouTube alerts never worked before this fix.
+- **New:** the YouTube page explains step by step how to get the Client ID and secret in Google Cloud (*How to get it*, with links), the login starts by itself once both are pasted, and the code shows at once, big, with a button for google.com/device. The page follows the login while *How to get it* is open.
+- **New: YouTube alerts of their own:** *Super Sticker* (before shown with the Super Chat style), *Member milestone* (before with the New member style; `{amount}` is the number of months) and *New subscriber* (YouTube has no chat event for it: the list of recent subscribers is asked once a minute, and it only holds people whose subscriptions are public). The Alerts page names the YouTube events in YouTube's words ("Every new member", not "subscription").
+- **Fixed:** a donation voice waits for its alert also when that alert is a Super Sticker or member milestone (the voice names the group: tip, subscription).
+- **New:** the follows of the platform connections go to the extension's *Shout-outs* (extension 0.5.4), so it can greet a new follower in the chat (signed `GET /v1/follows`).
+- **Fixed:** a **VP8** WebM with a transparent background became solid in the media manager: ffmpeg's built-in VP8 decoder dropped the transparent part. VP8 is now read with the libvpx decoder, as VP9 already was.
+
+**Not verified:** a real new YouTube subscriber, Super Sticker or member milestone; YouTube alerts during a real live broadcast (the Google login was confirmed by the owner, the request is checked against YouTube's documented rules), a real follow reaching the extension (tried with a stand-in), the ffmpeg of the macOS download, and a VP8 alert in OBS. Checked with the ffmpeg that Setup installs on Windows and on Linux: a half transparent VP8 WebM stays half transparent.
+
 ## 1.3.4
 Use it with extension 0.5.3 (unchanged).
 
