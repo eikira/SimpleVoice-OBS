@@ -16,8 +16,19 @@
       steps: 'Go to dev.twitch.tv/console, register an application (Client Type: Public), and paste its Client ID. Subscriptions and bits need an Affiliate or Partner account.'
     },
     youtube: {
-      intro: 'YouTube needs an OAuth client of your own from Google Cloud (free). Super Chats, new members and gifted memberships become alerts while a live broadcast runs.',
-      steps: 'In Google Cloud, switch on "YouTube Data API v3", create an OAuth client of the type "TVs and limited-input devices", and paste its Client ID and secret. The relay asks YouTube only every 10 seconds or more, because YouTube limits how much you may ask per day.'
+      intro: 'YouTube needs a free login key of your own from Google Cloud (about 10 minutes, once). Super Chats, new members and gifted memberships become alerts while a live broadcast runs.',
+      // one entry per step; a part {a, t} is a link
+      steps: [
+        ['Open ', { a: 'https://console.cloud.google.com', t: 'console.cloud.google.com' }, ' and sign in with the Google account that owns your YouTube channel. (Google shows its pages in your account\'s language.)'],
+        ['Top bar: the project list, then New project. Name it SimpleVoice, Create, and keep it selected.'],
+        ['Menu \u2630, APIs & Services, Library: search "YouTube Data API v3" and click Enable. (This lets your project read your channel.)'],
+        ['Menu \u2630, APIs & Services, OAuth consent screen (also called Google Auth Platform), Get started: app name SimpleVoice, your email, Audience External, your email again, tick the agreement, Create.'],
+        ['Left: Audience, Test users, Add users: your own Google address, Save.'],
+        ['Left: Clients, Create client. Application type: TVs and Limited Input devices. Create, then copy the Client ID and the Client secret (Google may show the secret only now).'],
+        ['Paste both below. Your code appears at once; open ', { a: 'https://www.google.com/device', t: 'google.com/device' }, ', pick your stream channel, type the code. "Google hasn\'t verified this app" is normal (the app is yours): Continue, then Allow.'],
+        ['So Google does not log you out after 7 days: Audience, Publish app, Confirm.']
+      ],
+      after: 'The relay asks YouTube only every 10 seconds or more, because YouTube limits how much you may ask per day.'
     },
     kick: {
       intro: 'Kick is the least tested part. Kick sends events to a web address, so this relay must be reachable from the internet (for example through a tunnel), and that address must be entered in your Kick app.',
@@ -25,14 +36,18 @@
     }
   };
   var ruleText = {
-    follow: 'Every new follower', sub: 'Every new subscription', gift: 'Gifted subscriptions', tip: 'Every tip or paid message', raid: 'Every raid'
+    follow: 'Every new follower', sub: 'Every new subscription', gift: 'Gifted subscriptions', tip: 'Every tip or paid message', raid: 'Every raid',
+    milestone: 'Every member milestone', sticker: 'Every Super Sticker'
   };
-  var amountText = { tip: 'Amount', gift: 'Gifted subs', raid: 'Viewers', sub: 'Months' };
+  // where a platform calls it something else (YouTube: members are paid, subscribers are free)
+  var ruleTextOf = {
+    youtube: { follow: 'Every new subscriber (only public subscriptions, checked once a minute)', sub: 'Every new member', gift: 'Gifted memberships', tip: 'Every Super Chat' }
+  };
 
-  function rule(kind, s) {
-    var base = ruleText[kind] || 'Every event';
-    if (!amountText[kind] || (!s.min && !s.max)) return base;
-    return amountText[kind] + ': ' + (s.max ? s.min + ' to ' + s.max : s.min + ' or more');
+  function rule(p, kind, s) {
+    var base = (ruleTextOf[p] && ruleTextOf[p][kind]) || ruleText[kind] || 'Every event';
+    if (!SV.amountLabel[kind] || (!s.min && !s.max)) return base;
+    return SV.amountLabel[kind] + ': ' + (s.max ? s.min + ' to ' + s.max : s.min + ' or more');
   }
 
   function toggle(label, on, change) {
@@ -113,7 +128,7 @@
       var of = mine.filter(function (s) { return s.event === k.id; });
       if (!of.length) {
         var r = el('div', 'erow'), ev = el('div', 'ev');
-        ev.append(el('b', null, k.label), el('span', null, rule(k.id, {})));
+        ev.append(el('b', null, k.label), el('span', null, rule(p, k.id, {})));
         r.append(ev, el('div', 'st none', 'No style yet. Nothing is shown for this event.'));
         var ad = el('button', null, 'Add style'); ad.onclick = function () { SV.alerts.open(p, null, k.id); };
         var bt = el('div', 'btns'); bt.append(ad); r.append(el('div', 'sw'), bt);
@@ -122,7 +137,7 @@
       }
       of.forEach(function (s) {
         var r = el('div', 'erow'), ev = el('div', 'ev');
-        ev.append(el('b', null, k.label), el('span', null, rule(k.id, s)));
+        ev.append(el('b', null, k.label), el('span', null, rule(p, k.id, s)));
         var st = el('div', 'st'); st.append(document.createTextNode('Style: '), el('strong', null, s.name || 'Style'));
         var sw = el('div', 'sw'); sw.append(toggle('Alert', s.enabled, function (on) { save(s, { enabled: on }); }));
         var rz = toggle('Randomizer', s.random, function (on) { save(s, { random: on }); });
@@ -197,7 +212,21 @@
     if (!on) {
       c.append(el('div', 'plain', help[p].intro));
       var d = el('details', 'info'); d.append(el('summary', null, 'How to get it'));
-      var l = el('div', 'lines'); l.append(el('div', null, help[p].steps)); d.append(l); c.append(d);
+      var l = el('div', 'lines');
+      if (Array.isArray(help[p].steps)) {
+        var ol = el('ol', 'steps');
+        help[p].steps.forEach(function (step) {
+          var li = el('li');
+          step.forEach(function (part) {
+            if (typeof part === 'string') { li.append(document.createTextNode(part)); return; }
+            var a = el('a', null, part.t); a.href = part.a; a.target = '_blank'; a.rel = 'noopener'; li.append(a);
+          });
+          ol.append(li);
+        });
+        l.append(ol);
+        if (help[p].after) l.append(el('div', null, help[p].after));
+      } else l.append(el('div', null, help[p].steps));
+      d.append(l); c.append(d);
       var inputs = {}, msg = el('div', 'small');
       var field = function (key, label, pw) {
         var f = el('label', 'f'), i = el('input');
@@ -222,21 +251,43 @@
           msg.textContent = '';
           if (inputs.Key) inputs.Key.value = '';
           if (r.j.open) { window.open(r.j.open, '_blank', 'noopener'); msg.textContent = 'Kick\'s page was opened. Allow access there, then come back.'; }
+          // the code at once: the timer\'s redraw waits while a field has the cursor or "How to get it" is open
+          if (r.j.code) {
+            var old = c.querySelector('.codebox'); if (old) old.remove();
+            var cb = codeBox(r.j.code, r.j.url); c.append(cb);
+            if (document.activeElement) document.activeElement.blur();
+            cb.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          }
           load(); SV.marks();
         });
       };
       var row = el('div', 'row'); row.append(go, msg); c.append(row);
+      if (p === 'youtube') {
+        // the login starts by itself as soon as a Client ID and a secret that can be right are in both fields
+        var started = '', wait = null;
+        var auto = function () {
+          var id = inputs.ClientID.value.trim(), sec = inputs.Secret.value.trim();
+          if (!/^[A-Za-z0-9._-]{20,120}$/.test(id) || !/\.apps\.googleusercontent\.com$/.test(id) || !/^[A-Za-z0-9._-]{10,120}$/.test(sec)) return;
+          if (go.disabled || started === id + '|' + sec) return;
+          started = id + '|' + sec; go.click();
+        };
+        [inputs.ClientID, inputs.Secret].forEach(function (i) { i.addEventListener('input', function () { clearTimeout(wait); wait = setTimeout(auto, 400); }); });
+        row.append(el('span', 'small', 'Starts by itself once both are pasted.'));
+      }
       if (p === 'kick') c.append(el('div', 'small', 'Redirect address for your Kick app: ' + location.origin + '/kick/callback'));
     }
-    if (login) {
-      var lb = el('div', 'card inner');
-      lb.append(el('b', null, 'Your code: ' + login.code));
-      var t = el('div', 'small'), a = el('a', null, login.url);
-      a.href = login.url; a.target = '_blank'; a.rel = 'noopener';
-      t.append(document.createTextNode('Open '), a, document.createTextNode(' and type the code. This page notices when you are done.'));
-      lb.append(t); c.append(lb);
-    }
+    if (login) c.append(codeBox(login.code, login.url));
     box.append(c);
+  }
+
+  // The one-time code of a device login (YouTube, Twitch), big, with the page to type it on and what comes next.
+  function codeBox(code, url) {
+    var lb = el('div', 'card inner codebox');
+    lb.append(el('div', 'small', 'Your code'), el('div', 'code', code));
+    var a = el('a', 'golink', 'Open ' + String(url || '').replace(/^https?:\/\/(www\.)?/, ''));
+    a.href = url; a.target = '_blank'; a.rel = 'noopener';
+    lb.append(a, el('div', 'small', 'Sign in there, pick your stream channel, type the code, then Continue and Allow. This page turns green by itself.'));
+    return lb;
   }
 
   // ---- the editor takes the place of the list; closing it brings the list back without a reload ----
@@ -261,7 +312,16 @@
       }
       if (ui[p].editing) return;
       // a refresh by the timer leaves a box alone while text in it is selected, an info arrow is open or a field has the cursor
-      if (!SV.busy(ui[p].connection)) drawConnection(p, pf);
+      // ... but a change of the connection itself (code, waiting, connected, problem) is always drawn, keeping the
+      // "How to get it" box open if it was
+      var sig = JSON.stringify([pf.state && pf.state[p], pf.connected[p], pf.logins && pf.logins[p]]);
+      if (!SV.busy(ui[p].connection) || sig !== ui[p].sig) {
+        var guideOpen = !!ui[p].connection.querySelector('details.info[open]');
+        drawConnection(p, pf);
+        ui[p].sig = sig;
+        var g = ui[p].connection.querySelector('details.info');
+        if (guideOpen && g) g.open = true;
+      }
       if (!SV.busy(ui[p].events)) drawEvents(p);
       if (!SV.busy(ui[p].obs)) drawObs(p);
     });

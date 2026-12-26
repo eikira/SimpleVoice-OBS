@@ -273,35 +273,49 @@ func parseWAV(b []byte) (rate int, pcm []byte, err error) {
 	return rate, pcm, err
 }
 
-// parseWAVn reads a 16 bit PCM WAV with one or two channels (samples of the channels are interleaved).
-func parseWAVn(b []byte) (rate, ch int, pcm []byte, err error) {
+// wavChunks finds the format chunk (its first 16 bytes) and the samples of a RIFF WAVE file, in any chunk layout. A
+// streamed file may claim more samples than it holds: the data is cut to what is there.
+func wavChunks(b []byte) (format, data []byte, err error) {
 	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
-		return 0, 0, nil, errors.New("not a WAV")
+		return nil, nil, errors.New("not a WAV")
 	}
-	var bits int
 	for p := 12; p+8 <= len(b); {
 		id, size := string(b[p:p+4]), int(binary.LittleEndian.Uint32(b[p+4:p+8]))
 		body := p + 8
 		switch id {
 		case "fmt ":
-			if size < 16 || body+16 > len(b) || binary.LittleEndian.Uint16(b[body:]) != 1 {
-				return 0, 0, nil, errors.New("not PCM")
+			if size < 16 || body+16 > len(b) {
+				return nil, nil, errors.New("bad fmt")
 			}
-			ch = int(binary.LittleEndian.Uint16(b[body+2:]))
-			rate = int(binary.LittleEndian.Uint32(b[body+4:]))
-			bits = int(binary.LittleEndian.Uint16(b[body+14:]))
+			format = b[body : body+16]
 		case "data":
-			if (ch != 1 && ch != 2) || bits != 16 || rate <= 0 {
-				return 0, 0, nil, errors.New("need 16 bit mono or stereo")
+			if format == nil {
+				return nil, nil, errors.New("data before fmt")
 			}
 			if size > len(b)-body {
 				size = len(b) - body
 			}
-			return rate, ch, b[body : body+size&^(2*ch-1)], nil
+			return format, b[body : body+size], nil
 		}
 		p = body + size + size&1
 	}
-	return 0, 0, nil, errors.New("no audio data")
+	return nil, nil, errors.New("no audio data")
+}
+
+// parseWAVn reads a 16 bit PCM WAV with one or two channels (samples of the channels are interleaved).
+func parseWAVn(b []byte) (rate, ch int, pcm []byte, err error) {
+	f, data, err := wavChunks(b)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	if binary.LittleEndian.Uint16(f) != 1 {
+		return 0, 0, nil, errors.New("not PCM")
+	}
+	ch, rate = int(binary.LittleEndian.Uint16(f[2:])), int(binary.LittleEndian.Uint32(f[4:]))
+	if (ch != 1 && ch != 2) || binary.LittleEndian.Uint16(f[14:]) != 16 || rate <= 0 {
+		return 0, 0, nil, errors.New("need 16 bit mono or stereo")
+	}
+	return rate, ch, data[:len(data)&^(2*ch-1)], nil
 }
 
 func buildWAVn(rate, ch int, pcm []byte) []byte {

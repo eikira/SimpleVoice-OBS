@@ -47,6 +47,8 @@
   };
   SV.names = { rumble: 'Rumble', youtube: 'YouTube', twitch: 'Twitch', kick: 'Kick' };
   SV.platforms = ['rumble', 'youtube', 'twitch', 'kick'];
+  // what the number of an event counts (the From / Up to range of a style)
+  SV.amountLabel = { tip: 'Amount', sticker: 'Amount', gift: 'Gifted subs', raid: 'Viewers', sub: 'Months', milestone: 'Months' };
   SV.hooks = {};
 
   // ---- tabs: a row of buttons (data-tab) switches the panes (data-pane) that follow it ----

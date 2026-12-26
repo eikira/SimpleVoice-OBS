@@ -111,6 +111,7 @@ type ytMessage struct {
 		} `json:"superStickerDetails"`
 		Milestone struct {
 			Comment string `json:"userComment"`
+			Months  int64  `json:"memberMonth"`
 		} `json:"memberMilestoneChatDetails"`
 		Gifting struct {
 			Count int64 `json:"giftMembershipsCount"`
@@ -132,11 +133,11 @@ func ytEvent(m ytMessage) (alertEvent, bool) {
 	case "superChatEvent":
 		e.Kind, e.Amount, e.Currency, e.Message = "tip", micros(m.Snippet.Super.Micros), m.Snippet.Super.Cur, m.Snippet.Super.Comment
 	case "superStickerEvent":
-		e.Kind, e.Amount, e.Currency = "tip", micros(m.Snippet.Sticker.Micros), m.Snippet.Sticker.Cur
+		e.Kind, e.Amount, e.Currency = "sticker", micros(m.Snippet.Sticker.Micros), m.Snippet.Sticker.Cur
 	case "newSponsorEvent":
 		e.Kind = "sub"
 	case "memberMilestoneChatEvent":
-		e.Kind, e.Message = "sub", m.Snippet.Milestone.Comment
+		e.Kind, e.Amount, e.Message = "milestone", float64(m.Snippet.Milestone.Months), m.Snippet.Milestone.Comment
 	case "membershipGiftingEvent":
 		e.Kind, e.Amount = "gift", float64(m.Snippet.Gifting.Count)
 	default:
@@ -148,10 +149,48 @@ func ytEvent(m ytMessage) (alertEvent, bool) {
 
 const ytMinPoll = 10 * time.Second
 
+// ytSubs finds new channel subscribers: YouTube has no chat event for them, only the list of recent subscribers,
+// newest first, which holds those who made their subscriptions public. Asked once a minute; the first look only notes
+// who is there already.
+type ytSubs struct {
+	seen  seenSet
+	at    time.Time
+	ready bool
+}
+
+const ytSubsEvery = time.Minute
+
+func (c *connections) ytNewSubscribers(ctx context.Context, hdr map[string]string, s *ytSubs) {
+	if !s.at.IsZero() && c.now().Sub(s.at) < ytSubsEvery {
+		return
+	}
+	s.at = c.now()
+	var r struct {
+		Items []struct {
+			Sub struct {
+				ChannelID string `json:"channelId"`
+				Title     string `json:"title"`
+			} `json:"subscriberSnippet"`
+		} `json:"items"`
+	}
+	code, err := c.getJSON(ctx, c.ep.GoogleAPI+"/subscriptions?part=subscriberSnippet&myRecentSubscribers=true&maxResults=50", hdr, &r)
+	if err != nil || code != 200 {
+		return // the chat alerts go on; the next look is a minute later
+	}
+	for i := len(r.Items) - 1; i >= 0; i-- { // oldest first, so several new ones come in order
+		sub := r.Items[i].Sub
+		if sub.ChannelID != "" && s.seen.add(sub.ChannelID) && s.ready && sub.Title != "" {
+			c.emit(alertEvent{Platform: "youtube", Kind: "follow", Name: sub.Title, ID: "ytsub-" + sub.ChannelID})
+		}
+	}
+	s.ready = true
+}
+
 func (c *connections) runYouTube(ctx context.Context) {
 	fails := 0
+	subs := &ytSubs{}
 	for ctx.Err() == nil {
-		wait, err := c.ytRound(ctx)
+		wait, err := c.ytRound(ctx, subs)
 		switch {
 		case ctx.Err() != nil:
 			return
@@ -172,12 +211,13 @@ func (c *connections) runYouTube(ctx context.Context) {
 }
 
 // ytRound looks for the running broadcast and reads its chat until it ends. It returns how long to wait before the next round.
-func (c *connections) ytRound(ctx context.Context) (time.Duration, error) {
+func (c *connections) ytRound(ctx context.Context, subs *ytSubs) (time.Duration, error) {
 	k, err := c.ytToken(ctx)
 	if err != nil {
 		return 0, err
 	}
 	hdr := map[string]string{"Authorization": "Bearer " + k.Access}
+	c.ytNewSubscribers(ctx, hdr, subs)
 	var lb struct {
 		Items []struct {
 			Snippet struct {
@@ -186,7 +226,9 @@ func (c *connections) ytRound(ctx context.Context) (time.Duration, error) {
 			} `json:"snippet"`
 		} `json:"items"`
 	}
-	code, err := c.getJSON(ctx, c.ep.GoogleAPI+"/liveBroadcasts?part=snippet&broadcastStatus=active&mine=true", hdr, &lb)
+	// YouTube takes exactly one filter (broadcastStatus, id or mine): "active" alone, with this login, is the channel's
+	// running broadcast. broadcastStatus and mine together are refused with 400 (incompatibleParameters).
+	code, err := c.getJSON(ctx, c.ep.GoogleAPI+"/liveBroadcasts?part=snippet&broadcastStatus=active", hdr, &lb)
 	if err != nil {
 		return 0, err
 	}
@@ -248,6 +290,7 @@ func (c *connections) ytRound(ctx context.Context) (time.Duration, error) {
 		}
 		first = false
 		page = lm.Next
+		c.ytNewSubscribers(ctx, hdr, subs)
 		wait := time.Duration(lm.Poll) * time.Millisecond
 		if wait < ytMinPoll {
 			wait = ytMinPoll

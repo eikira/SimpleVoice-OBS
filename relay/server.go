@@ -287,6 +287,7 @@ type relay struct {
 	emoji    *emojiStore  // the look of the emoji overlay (emoji.go)
 	alerts   *alerts      // alert styles, OBS addresses and sending (nil in tests that do not use it)
 	conns    *connections // the logins to the platforms (nil when none is set up)
+	follows  followLog    // the last follows, for the extension's shout-outs (follows.go)
 	backups  *backupMgr   // backup and restore (nil in tests that do not use it)
 	pairFile string       // the secret that lets the browser extension add soundbites from another computer
 	fmtOnce  sync.Once

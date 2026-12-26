@@ -29,7 +29,7 @@ import (
 //go:embed worker.py
 var workerPy []byte
 
-const version = "1.3.4"
+const version = "1.3.5"
 
 // minExtension is the oldest browser extension this version is made for; the panel tells the user to update an older one.
 const minExtension = "0.3.5"
@@ -310,9 +310,10 @@ func main() {
 	r.conns = newConnections(filepath.Join(dataDir(), "platform-keys.json"), func(e alertEvent) {
 		if r.credits != nil {
 			x := r.alerts.peekName(cleanEvent(e))
-			r.credits.platformEvent(x.Platform, x.Kind, x.ID, x.Name, x.Amount, x.Currency)
+			r.credits.platformEvent(x.Platform, kindGroup(x.Kind), x.ID, x.Name, x.Amount, x.Currency)
 		}
 		if e.Kind == "follow" { // the other events are seen in the chat by the extension
+			r.follows.add(e.Platform, cleanEvent(e).Name) // for the extension's shout-outs (follows.go)
 			r.emojiSend(map[string]interface{}{"items": []emojiItem{cleanEmojiItem(emojiItem{Platform: e.Platform, User: e.Name, Kind: "follow"})}})
 		}
 		r.alerts.emit(e)

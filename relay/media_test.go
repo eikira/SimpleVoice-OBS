@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -226,6 +228,23 @@ func probeOut(t *testing.T, ff, path string) mediaInfo {
 	return in
 }
 
+// alphaAverage is the mean of the alpha plane of the first frame (0 = transparent, 255 = solid). The tag alone says
+// nothing: a re-encode to yuva420p is tagged transparent even when the decoder dropped the transparent part.
+func alphaAverage(t *testing.T, ff, path, decoder string) float64 {
+	t.Helper()
+	out, err := exec.Command(ff, "-hide_banner", "-v", "error", "-c:v", decoder, "-i", path, "-frames:v", "1",
+		"-vf", "alphaextract,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-", "-f", "null", "-").CombinedOutput()
+	if err != nil {
+		t.Fatalf("alpha of %s: %v\n%s", path, err, out)
+	}
+	m := regexp.MustCompile(`YAVG=([0-9.]+)`).FindSubmatch(out)
+	if m == nil {
+		t.Fatalf("no alpha average for %s:\n%s", path, out)
+	}
+	v, _ := strconv.ParseFloat(string(m[1]), 64)
+	return v
+}
+
 func convert(t *testing.T, ff, src string, crop bool) (mediaInfo, mediaInfo, mediaPlan) {
 	t.Helper()
 	in := probeOut(t, ff, src)
@@ -280,6 +299,27 @@ func TestConvertReal(t *testing.T) {
 		}
 		if o := probeOut(t, ff, out); !o.Alpha || o.VCodec != "vp9" {
 			t.Fatalf("alpha lost: %+v", o)
+		}
+		if a := alphaAverage(t, ff, out, "libvpx-vp9"); a < 100 || a > 155 {
+			t.Fatalf("half transparent source, alpha average %.0f", a)
+		}
+	})
+	t.Run("alpha of a VP8 WebM is kept", func(t *testing.T) {
+		src := mkFixture(t, ff, "alpha8.webm", "-f", "lavfi", "-i", "color=c=red@0.5:s=320x240:r=25:d=1,format=yuva420p", "-c:v", "libvpx", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0")
+		in := probeOut(t, ff, src)
+		p, err := planMedia(in, ".webm", false)
+		if err != nil || !in.Alpha || in.VCodec != "vp8" || p.Mode != "encode" || !p.Alpha {
+			t.Fatalf("source %+v plan %+v %v", in, p, err)
+		}
+		out := filepath.Join(t.TempDir(), "o.webm")
+		if b, err := exec.Command(ff, buildArgs(in, p, src, out)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, b)
+		}
+		if o := probeOut(t, ff, out); !o.Alpha || o.VCodec != "vp9" {
+			t.Fatalf("alpha lost: %+v", o)
+		}
+		if a := alphaAverage(t, ff, out, "libvpx-vp9"); a < 100 || a > 155 {
+			t.Fatalf("half transparent source, alpha average %.0f (255 = the transparency was dropped)", a)
 		}
 	})
 	t.Run("audio", func(t *testing.T) {

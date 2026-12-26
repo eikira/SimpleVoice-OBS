@@ -235,7 +235,7 @@ func parseProbe(out string) (mediaInfo, error) {
 			continue
 		}
 		if curVideo && strings.Contains(line, "alpha_mode") && strings.Contains(line, ": 1") {
-			in.Alpha = true // VP9 with a transparent background says so in its tags
+			in.Alpha = true // VP8 or VP9 with a transparent background says so in its tags
 		}
 	}
 	if !haveInput {
@@ -512,8 +512,14 @@ func planMedia(in mediaInfo, srcExt string, crop bool) (mediaPlan, error) {
 // buildArgs makes the ffmpeg command line for a plan. in and out are file names; progress goes to stdout.
 func buildArgs(in mediaInfo, p mediaPlan, inPath, outPath string) []string {
 	a := []string{"-hide_banner", "-y", "-v", "error", "-nostats", "-progress", "pipe:1", "-protocol_whitelist", "file"}
-	if in.Kind == "video" && in.Alpha && in.VCodec == "vp9" {
-		a = append(a, "-c:v", "libvpx-vp9") // the built-in VP9 decoder drops the transparent part, this one keeps it
+	// ffmpeg's built-in VP8 and VP9 decoders drop the transparent part of a WebM; the libvpx decoders keep it
+	if in.Kind == "video" && in.Alpha {
+		switch in.VCodec {
+		case "vp9":
+			a = append(a, "-c:v", "libvpx-vp9")
+		case "vp8":
+			a = append(a, "-c:v", "libvpx")
+		}
 	}
 	a = append(a, "-i", inPath, "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn")
 

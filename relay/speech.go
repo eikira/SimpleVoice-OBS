@@ -213,6 +213,10 @@ func (r *relay) v1(w http.ResponseWriter, req *http.Request) {
 		if r.paired(w, req) {
 			r.alertsV1(w, req)
 		}
+	case req.Method == http.MethodGet && req.URL.Path == "/v1/follows":
+		if r.paired(w, req) {
+			r.followsV1(w, req)
+		}
 	case req.Method == http.MethodPost && req.URL.Path == "/v1/roles/check":
 		if r.paired(w, req) {
 			r.rolesCheck(w, req)

@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -143,6 +144,18 @@ func TestYouTubeConnector(t *testing.T) {
 	mux.HandleFunc("/yt/liveBroadcasts", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer AT" {
 			w.WriteHeader(401)
+			return
+		}
+		// as YouTube: exactly one filter parameter, else 400 incompatibleParameters
+		filters := 0
+		for _, f := range []string{"broadcastStatus", "id", "mine"} {
+			if r.URL.Query().Has(f) {
+				filters++
+			}
+		}
+		if filters != 1 {
+			w.WriteHeader(400)
+			w.Write([]byte(`{"error":{"code":400,"errors":[{"reason":"incompatibleParameters"}]}}`))
 			return
 		}
 		w.Write([]byte(`{"items":[{"snippet":{"liveChatId":"CHAT1"}}]}`))
@@ -510,5 +523,67 @@ func TestRumbleGiftedSubs(t *testing.T) {
 	again := parse(`{"gifted_subs":{"recent_gifted_subs":[{"total_gifts":3,"gift_type":"rumble","remaining_gifts":3,"video_id":7,"purchased_by":"Bob","gifted_on":"t6"}]}}`)
 	if ev := rumbleEvents(again, &seen, false); len(ev) != 1 {
 		t.Fatalf("the same buyer and counts with a new time is a new gift: %+v", ev)
+	}
+}
+
+func TestYouTubeOwnKinds(t *testing.T) {
+	sticker := ytMessage{ID: "s1"}
+	sticker.Snippet.Type, sticker.Snippet.Sticker.Micros, sticker.Snippet.Sticker.Cur = "superStickerEvent", "2000000", "USD"
+	if e, ok := ytEvent(sticker); !ok || e.Kind != "sticker" || e.Amount != 2 || e.Currency != "USD" || !validAlertKind("youtube", e.Kind) {
+		t.Fatalf("sticker: %+v", e)
+	}
+	ms := ytMessage{ID: "m1"}
+	ms.Snippet.Type, ms.Snippet.Milestone.Months, ms.Snippet.Milestone.Comment = "memberMilestoneChatEvent", 6, "still here"
+	if e, ok := ytEvent(ms); !ok || e.Kind != "milestone" || e.Amount != 6 || e.Message != "still here" || !validAlertKind("youtube", e.Kind) {
+		t.Fatalf("milestone: %+v", e)
+	}
+	if formatAmount(alertEvent{Kind: "sticker", Amount: 2, Currency: "USD"}) != "2 USD" || kindGroup("sticker") != "tip" || kindGroup("milestone") != "sub" || kindGroup("gift") != "gift" {
+		t.Fatal("amount text or credits group")
+	}
+	if eventLabel("youtube", "follow") != "New subscriber" || eventLabel("youtube", "milestone") != "Member milestone" {
+		t.Fatal("labels")
+	}
+}
+
+func TestYouTubeNewSubscribers(t *testing.T) {
+	var mu sync.Mutex
+	looks := 0
+	lists := [][]string{{"A"}, {"B", "A"}, {"C", "B", "A"}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/device/code", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"device_code":"dc","user_code":"ABCD-EFGH","verification_url":"https://google.example/device","expires_in":300,"interval":1}`))
+	})
+	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"access_token":"AT","refresh_token":"RT","expires_in":3600}`))
+	})
+	mux.HandleFunc("/yt/liveBroadcasts", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"items":[]}`)) })
+	mux.HandleFunc("/yt/subscriptions", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("myRecentSubscribers") != "true" || r.URL.Query().Get("part") != "subscriberSnippet" {
+			w.WriteHeader(400)
+			return
+		}
+		mu.Lock()
+		l := lists[minInt(looks, len(lists)-1)]
+		looks++
+		mu.Unlock()
+		var items []string
+		for _, n := range l {
+			items = append(items, `{"subscriberSnippet":{"channelId":"UC`+n+`","title":"Fan `+n+`"}}`)
+		}
+		w.Write([]byte(`{"items":[` + strings.Join(items, ",") + `]}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c, col := testConns(t)
+	c.ep.GoogleAuth, c.ep.GoogleAPI = srv.URL, srv.URL+"/yt"
+	var clock int64
+	start := time.Now()
+	c.now = func() time.Time { return start.Add(time.Duration(atomic.AddInt64(&clock, 1)) * 2 * time.Minute) } // a minute has always passed
+	if _, err := c.startYouTube(context.Background(), "1234567890-abcdefghij.apps.googleusercontent.com", "GOCSPX-secretsecret"); err != nil {
+		t.Fatal(err)
+	}
+	ev := col.wait(t, 2)
+	if ev[0].Kind != "follow" || ev[0].Name != "Fan B" || ev[1].Name != "Fan C" || ev[0].ID != "ytsub-UCB" {
+		t.Fatalf("%+v", ev)
 	}
 }

@@ -202,6 +202,18 @@ func (c *credits) add(entries []creditEntry) int {
 
 // platformEvent takes a follow, subscription, gift or tip that a platform connection of this program reported. It
 // adds what the chat reader cannot see (followers) or missed; a rant or gift both saw is not counted twice.
+// kindGroup is the group an alert kind belongs to: a Super Sticker is a tip, a member milestone a subscription.
+// The credits roll counts by group, and a donation voice (which names the group) finds its alert by it.
+func kindGroup(kind string) string {
+	switch kind {
+	case "sticker":
+		return "tip"
+	case "milestone":
+		return "sub"
+	}
+	return kind
+}
+
 func (c *credits) platformEvent(platform, kind, id, name string, amount float64, currency string) {
 	name = creditName(name)
 	if name == "" || !creditPlatforms[platform] {

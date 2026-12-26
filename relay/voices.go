@@ -222,31 +222,15 @@ func writeAtomic(path string, data []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// wavSeconds reads the length from the WAV header. Any chunk layout is accepted.
+// wavSeconds reads the length from the WAV header. Any chunk layout and format is accepted.
 func wavSeconds(b []byte) (float64, error) {
-	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
-		return 0, errors.New("not a WAV")
+	f, data, err := wavChunks(b)
+	if err != nil {
+		return 0, err
 	}
-	var byteRate uint32
-	for p := 12; p+8 <= len(b); {
-		id, size := string(b[p:p+4]), int(binary.LittleEndian.Uint32(b[p+4:p+8]))
-		body := p + 8
-		switch id {
-		case "fmt ":
-			if size < 16 || body+16 > len(b) {
-				return 0, errors.New("bad fmt")
-			}
-			byteRate = binary.LittleEndian.Uint32(b[body+8 : body+12])
-		case "data":
-			if byteRate == 0 {
-				return 0, errors.New("data before fmt")
-			}
-			if size > len(b)-body { // streamed files may claim more than they hold
-				size = len(b) - body
-			}
-			return float64(size) / float64(byteRate), nil
-		}
-		p = body + size + size&1
+	byteRate := binary.LittleEndian.Uint32(f[8:12])
+	if byteRate == 0 {
+		return 0, errors.New("bad fmt")
 	}
-	return 0, errors.New("no audio data")
+	return float64(len(data)) / float64(byteRate), nil
 }

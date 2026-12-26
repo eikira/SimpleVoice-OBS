@@ -215,8 +215,10 @@
 
   function pause() { return new Promise(function (res) { setTimeout(res, TURN_GAP_MS); }); }
   function nameKey(s) { return String(s || '').replace(/^@/, '').trim().toLowerCase().slice(0, 40); }
-  function sameName(item, ins) { return item.platform === ins.platform && item.turn.kind === ins.kind && nameKey(item.turn.name) === nameKey(ins.who); }
-  function sameAmount(item, ins) { return item.platform === ins.platform && item.turn.kind === ins.kind && item.turn.amount > 0 && Math.abs(item.turn.amount - ins.amount) < 0.005; }
+  // the voice names the group of its donation; a YouTube Super Sticker is a tip, a member milestone a subscription
+  function group(kind) { return { sticker: 'tip', milestone: 'sub' }[kind] || kind; }
+  function sameName(item, ins) { return item.platform === ins.platform && group(item.turn.kind) === group(ins.kind) && nameKey(item.turn.name) === nameKey(ins.who); }
+  function sameAmount(item, ins) { return item.platform === ins.platform && group(item.turn.kind) === group(ins.kind) && item.turn.amount > 0 && Math.abs(item.turn.amount - ins.amount) < 0.005; }
   function fits(item, ins) { return sameName(item, ins) || sameAmount(item, ins); }
 
   // The held line for this alert: the same name first, else the same amount (a site may write the name differently).

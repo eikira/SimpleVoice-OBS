@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var SV = window.SV, $ = SV.$, el = SV.el;
-  var amountLabel = { tip: 'Amount', gift: 'Gifted subs', raid: 'Viewers', sub: 'Months' };
+  var amountLabel = SV.amountLabel;
   var fonts = ['system-ui', 'Arial', 'Verdana', 'Trebuchet MS', 'Georgia', 'Times New Roman', 'Courier New', 'Impact', 'Comic Sans MS', 'Segoe UI', 'Helvetica'];
   var animIn = ['fade', 'none', 'slideup', 'slidedown', 'slideleft', 'slideright', 'zoom', 'bounce'];
   var animOut = ['fade', 'none', 'slideup', 'slidedown', 'slideleft', 'slideright', 'zoom'];

@@ -30,8 +30,8 @@ import (
 
 // the event kinds a platform can send (what the platform's own events are mapped to)
 var alertPlatformKinds = map[string][]string{
-	"rumble":  {"follow", "sub", "gift", "tip", "raid"}, // raid: not in Rumble's API, the browser extension sees it in the chat
-	"youtube": {"sub", "gift", "tip"},
+	"rumble":  {"follow", "sub", "gift", "tip", "raid"},                 // raid: not in Rumble's API, the browser extension sees it in the chat
+	"youtube": {"follow", "sub", "milestone", "gift", "tip", "sticker"}, // follow: a new channel subscriber
 	"twitch":  {"follow", "sub", "gift", "tip", "raid"},
 	"kick":    {"follow", "sub", "gift", "tip"},
 }
@@ -81,14 +81,17 @@ var defaultText = map[string]string{
 	"gift":   "{name} gifted {amount} subs!",
 	"tip":    "{name} sent {amount}! {message}",
 	"raid":   "{name} is raiding with {amount} viewers!",
+	// YouTube only
+	"milestone": "{name} has been a member for {amount} months! {message}",
+	"sticker":   "{name} sent a Super Sticker for {amount}!",
 }
 
-var eventLabels = map[string]string{"follow": "Follow", "sub": "Subscription", "gift": "Gifted subscriptions", "tip": "Tip", "raid": "Raid"}
+var eventLabels = map[string]string{"follow": "Follow", "sub": "Subscription", "gift": "Gifted subscriptions", "tip": "Tip", "raid": "Raid", "milestone": "Member milestone", "sticker": "Super Sticker"}
 
 // platformLabels are the names a platform itself uses for an event kind.
 var platformLabels = map[string]map[string]string{
 	"rumble":  {"tip": "Rant"},
-	"youtube": {"sub": "New member", "gift": "Gifted memberships", "tip": "Super Chat"},
+	"youtube": {"follow": "New subscriber", "sub": "New member", "gift": "Gifted memberships", "tip": "Super Chat"},
 	"twitch":  {"follow": "New follower", "tip": "Cheer (bits)"},
 	"kick":    {"tip": "Kicks"},
 }
@@ -246,7 +249,7 @@ func formatAmount(e alertEvent) string {
 	} else {
 		n = fmt.Sprintf("%.2f", e.Amount)
 	}
-	if e.Kind == "tip" && e.Currency != "" {
+	if (e.Kind == "tip" || e.Kind == "sticker") && e.Currency != "" {
 		return n + " " + e.Currency
 	}
 	return n
@@ -328,6 +331,10 @@ func sampleEvent(platform, kind string) alertEvent {
 		case "kick":
 			e.Amount, e.Currency = 100, "kicks"
 		}
+	case "sticker":
+		e.Amount, e.Currency = 2, "USD"
+	case "milestone":
+		e.Amount, e.Message = 6, "Still here, still loving it!"
 	case "gift":
 		e.Amount = 5
 	case "raid":
@@ -732,7 +739,7 @@ func (a *alerts) expects(id, platform, kind string) bool {
 		return false
 	}
 	for _, s := range a.data.Styles {
-		if s.Enabled && s.Platform == platform && s.Event == kind {
+		if s.Enabled && s.Platform == platform && kindGroup(s.Event) == kindGroup(kind) {
 			return true
 		}
 	}
